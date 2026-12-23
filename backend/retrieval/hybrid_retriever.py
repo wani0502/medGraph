@@ -6,6 +6,17 @@ from backend.retrieval.embeddings import GeminiEmbedder
 
 LUCENE_ESCAPE_PATTERN = re.compile(r'([+\-&|!(){}\[\]^"~*?:\\/])')
 
+INTENT_PATTERNS = {
+    "TREATS": re.compile(r"\b(drug|drugs|treat|treats|treatment|therapy|therapies|medication|medications|pharmacolog\w*|manage|management)\b", re.IGNORECASE),
+    "RISK_FACTOR_FOR": re.compile(r"\b(risk|factor|factors|predispos\w*|increase|increases|develop|developing)\b", re.IGNORECASE),
+    "CAUSES": re.compile(r"\b(cause|causes|causal|lead|leads|induce|induces|mechanism|mechanisms|trigger)\b", re.IGNORECASE),
+    "HAS_SYMPTOM": re.compile(r"\b(symptom|symptoms|sign|signs|manifest\w*|present|presents)\b", re.IGNORECASE),
+    "INTERACTS_WITH": re.compile(r"\b(interact|interacts|interaction|interactions|combine|combined)\b", re.IGNORECASE),
+    "CONTRAINDICATED_FOR": re.compile(r"\b(contraindicat\w*|avoid|unsafe|adverse)\b", re.IGNORECASE),
+}
+
+GENERIC_HUB_IDS = {"obesity", "type_2_diabetes_mellitus"}
+
 
 def _build_lucene_query(text: str) -> str:
     tokens = tokenize(text)
@@ -25,6 +36,14 @@ def _is_syntax_error(exc: Exception) -> bool:
         return True
     msg = str(exc)
     return "SyntaxError" in msg or "Invalid input 'SEARCH'" in msg
+
+
+def _detect_target_relations(query: str) -> set[str]:
+    matched = set()
+    for rel_name, pattern in INTENT_PATTERNS.items():
+        if pattern.search(query):
+            matched.add(rel_name)
+    return matched
 
 
 class HybridGraphRetriever:
@@ -231,41 +250,123 @@ class HybridGraphRetriever:
             )
         return linked
 
+    def _score_edge(
+        self,
+        edge: dict,
+        query_tokens: set[str],
+        target_relations: set[str],
+        entity_id_set: set[str],
+        top_paper_pmids: set[str],
+    ) -> float:
+        score = float(edge.get("confidence") or 0.0)
+        rel = edge.get("relation", "")
+        src_id = edge.get("source_id", "")
+        tgt_id = edge.get("target_id", "")
+        pmid = edge.get("pmid", "")
+
+        if rel in target_relations:
+            score += 2.2
+        if "TREATS" in target_relations and (
+            edge.get("source_type") == "DRUG" or edge.get("target_type") == "DRUG"
+        ):
+            score += 1.0
+        if pmid in top_paper_pmids:
+            score += 1.8
+        if src_id in entity_id_set and tgt_id in entity_id_set:
+            score += 0.9
+        elif src_id in entity_id_set or tgt_id in entity_id_set:
+            score += 0.4
+
+        edge_tokens = set(
+            tokenize(
+                f"{edge.get('source_name', '')} {edge.get('target_name', '')} "
+                f"{edge.get('evidence_sentence', '')}"
+            )
+        )
+        overlap = len(query_tokens & edge_tokens)
+        score += min(overlap, 5) * 0.35
+
+        if {src_id, tgt_id} == GENERIC_HUB_IDS and rel in {"ASSOCIATED_WITH", "RISK_FACTOR_FOR"}:
+            if not target_relations or rel not in target_relations:
+                score -= 1.0
+
+        return score
+
     def fetch_graph_evidence(
         self,
+        query: str,
         entity_ids: list[str],
-        edge_limit: int = 40,
-        path_limit: int = 12,
+        top_paper_pmids: list[str],
+        edge_limit: int = 35,
+        path_limit: int = 10,
     ) -> tuple[list[dict], list[dict]]:
-        if not entity_ids:
+        if not entity_ids and not top_paper_pmids:
             return [], []
 
+        candidate_limit = max(edge_limit * 8, 200)
         edge_query = """
-        UNWIND $entity_ids AS eid
-        MATCH (e:Entity {id: eid})-[r]-(other:Entity)
+        MATCH (s:Entity)-[r]->(o:Entity)
         WHERE type(r) <> 'MENTIONS'
+          AND (
+            s.id IN $entity_ids
+            OR o.id IN $entity_ids
+            OR r.pmid IN $top_pmids
+          )
         RETURN DISTINCT
                r.evidence_id AS evidence_id,
-               startNode(r).id AS source_id,
-               startNode(r).name AS source_name,
-               startNode(r).type AS source_type,
+               s.id AS source_id,
+               s.name AS source_name,
+               s.type AS source_type,
                type(r) AS relation,
-               endNode(r).id AS target_id,
-               endNode(r).name AS target_name,
-               endNode(r).type AS target_type,
+               o.id AS target_id,
+               o.name AS target_name,
+               o.type AS target_type,
                r.pmid AS pmid,
                r.sentence_index AS sentence_index,
                r.evidence_sentence AS evidence_sentence,
                r.polarity AS polarity,
                r.confidence AS confidence,
                r.extraction_method AS extraction_method
-        ORDER BY coalesce(r.confidence, 0.0) DESC
         LIMIT $limit
         """
-        edges = self.client.run_query(
+        raw_edges = self.client.run_query(
             edge_query,
-            {"entity_ids": entity_ids, "limit": int(edge_limit)},
+            {
+                "entity_ids": entity_ids,
+                "top_pmids": top_paper_pmids,
+                "limit": int(candidate_limit),
+            },
         )
+
+        query_tokens = set(tokenize(query))
+        target_relations = _detect_target_relations(query)
+        entity_id_set = set(entity_ids)
+        top_paper_set = set(top_paper_pmids)
+
+        scored_edges = []
+        for edge in raw_edges:
+            relevance = self._score_edge(
+                edge,
+                query_tokens,
+                target_relations,
+                entity_id_set,
+                top_paper_set,
+            )
+            scored_edges.append((relevance, edge))
+        scored_edges.sort(key=lambda item: item[0], reverse=True)
+
+        selected_edges = []
+        pair_counts = Counter()
+        for relevance, edge in scored_edges:
+            pair_key = (edge["source_id"], edge["relation"], edge["target_id"])
+            cap = 1 if {edge["source_id"], edge["target_id"]} == GENERIC_HUB_IDS else 2
+            if pair_counts[pair_key] >= cap:
+                continue
+            pair_counts[pair_key] += 1
+            enriched = {**edge, "relevance_score": round(relevance, 3)}
+            selected_edges.append(enriched)
+            if len(selected_edges) >= edge_limit:
+                break
 
         paths = []
         if len(entity_ids) >= 2:
@@ -287,16 +388,74 @@ class HybridGraphRetriever:
                    r2.pmid AS pmid2,
                    r2.polarity AS polarity2,
                    b.name AS end_name,
-                   (r1.pmid <> r2.pmid) AS cross_paper
-            ORDER BY cross_paper DESC,
-                     (coalesce(r1.confidence, 0.0) + coalesce(r2.confidence, 0.0)) DESC
+                   (r1.pmid <> r2.pmid) AS cross_paper,
+                   (coalesce(r1.confidence, 0.0) + coalesce(r2.confidence, 0.0)) AS conf_sum
+            ORDER BY cross_paper DESC, conf_sum DESC
             LIMIT $limit
             """
-            paths = self.client.run_query(
+            raw_paths = self.client.run_query(
                 path_query,
-                {"entity_ids": entity_ids, "limit": int(path_limit)},
+                {"entity_ids": entity_ids, "limit": int(max(path_limit * 8, 60))},
             )
-        return edges, paths
+            grouped_paths: dict[tuple, dict] = {}
+            for row in raw_paths:
+                key = (
+                    row["start_name"],
+                    row["rel1"],
+                    row["bridge_name"],
+                    row["rel2"],
+                    row["end_name"],
+                )
+                pmid_pair = (row["pmid1"], row["pmid2"])
+                existing = grouped_paths.get(key)
+                if existing is None:
+                    grouped_paths[key] = {
+                        "start_name": row["start_name"],
+                        "rel1": row["rel1"],
+                        "pmid1": row["pmid1"],
+                        "polarity1": row["polarity1"],
+                        "bridge_name": row["bridge_name"],
+                        "rel2": row["rel2"],
+                        "pmid2": row["pmid2"],
+                        "polarity2": row["polarity2"],
+                        "end_name": row["end_name"],
+                        "cross_paper": bool(row["cross_paper"]),
+                        "support_pairs": {pmid_pair},
+                    }
+                else:
+                    existing["support_pairs"].add(pmid_pair)
+                    if row["cross_paper"] and not existing["cross_paper"]:
+                        existing["cross_paper"] = True
+                        existing["pmid1"] = row["pmid1"]
+                        existing["pmid2"] = row["pmid2"]
+
+            ranked_paths = sorted(
+                grouped_paths.values(),
+                key=lambda p: (
+                    p["cross_paper"],
+                    p["rel1"] in target_relations or p["rel2"] in target_relations,
+                    len(p["support_pairs"]),
+                ),
+                reverse=True,
+            )[:path_limit]
+
+            for item in ranked_paths:
+                paths.append(
+                    {
+                        "start_name": item["start_name"],
+                        "rel1": item["rel1"],
+                        "pmid1": item["pmid1"],
+                        "polarity1": item["polarity1"],
+                        "bridge_name": item["bridge_name"],
+                        "rel2": item["rel2"],
+                        "pmid2": item["pmid2"],
+                        "polarity2": item["polarity2"],
+                        "end_name": item["end_name"],
+                        "cross_paper": item["cross_paper"],
+                        "supporting_pairs": len(item["support_pairs"]),
+                    }
+                )
+        return selected_edges, paths
 
     def _fuse_papers(
         self,
@@ -306,17 +465,17 @@ class HybridGraphRetriever:
         top_k: int,
     ) -> list[dict]:
         graph_counts = Counter()
-        graph_conf = defaultdict(float)
+        graph_rel = defaultdict(float)
         for edge in graph_edges:
             pmid = edge.get("pmid")
             if not pmid:
                 continue
             graph_counts[pmid] += 1
-            graph_conf[pmid] += float(edge.get("confidence") or 0.0)
+            graph_rel[pmid] += float(edge.get("relevance_score") or edge.get("confidence") or 0.0)
 
         graph_ranked = sorted(
             graph_counts.keys(),
-            key=lambda p: (graph_counts[p], graph_conf[p]),
+            key=lambda p: (graph_counts[p], graph_rel[p]),
             reverse=True,
         )
 
@@ -473,8 +632,18 @@ class HybridGraphRetriever:
                 query, query_vector, top_k=top_k_entities
             )
             entity_ids = [e["id"] for e in linked_entities]
+            top_paper_pmids = list(
+                dict.fromkeys(
+                    [p["pmid"] for p in vector_papers[:6]]
+                    + [p["pmid"] for p in bm25_papers[:6]]
+                )
+            )
             graph_edges, multi_hop_paths = self.fetch_graph_evidence(
-                entity_ids, edge_limit=edge_limit, path_limit=path_limit
+                query=query,
+                entity_ids=entity_ids,
+                top_paper_pmids=top_paper_pmids,
+                edge_limit=edge_limit,
+                path_limit=path_limit,
             )
 
         papers = self._fuse_papers(
