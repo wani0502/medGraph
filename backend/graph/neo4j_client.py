@@ -1,4 +1,8 @@
 import os
+import certifi
+os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+
+import os
 from dotenv import load_dotenv
 from neo4j import GraphDatabase
 
