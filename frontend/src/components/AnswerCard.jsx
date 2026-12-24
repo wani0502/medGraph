@@ -5,7 +5,7 @@ const STRENGTH_STYLES = {
   insufficient: "bg-rose-50 text-rose-700 border-rose-200",
 };
 
-function renderWithCitations(text, citationMap) {
+function renderWithCitations(text, citationMap, onOpenPaper) {
   if (!text) return null;
   const segments = text.split(/(\[[^\]]*PMID:\s*\d+[^\]]*\])/g);
   return segments.map((segment, index) => {
@@ -16,18 +16,16 @@ function renderWithCitations(text, citationMap) {
           <span key={index} className="citation-inline-group">
             {pmids.map((pmid) => {
               const info = citationMap[pmid];
-              const url = info?.source_url || `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`;
               return (
-                <a
+                <button
                   key={`${index}-${pmid}`}
-                  href={url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="citation-chip"
-                  title={info?.title || `Open PubMed PMID ${pmid}`}
+                  type="button"
+                  onClick={() => onOpenPaper?.(pmid)}
+                  className="citation-chip cursor-pointer"
+                  title={info?.title || `Inspect PMID ${pmid}`}
                 >
                   PMID {pmid}
-                </a>
+                </button>
               );
             })}
           </span>
@@ -38,7 +36,7 @@ function renderWithCitations(text, citationMap) {
   });
 }
 
-export default function AnswerCard({ data, loading, error }) {
+export default function AnswerCard({ data, loading, error, onOpenPaper }) {
   if (loading) {
     return (
       <section className="mg-card p-6 space-y-4">
@@ -77,7 +75,7 @@ export default function AnswerCard({ data, loading, error }) {
         </h2>
         <p className="text-sm text-[var(--mg-text-muted)] max-w-xl mx-auto">
           Submit a question above to retrieve fused PubMed abstracts, Neo4j knowledge-graph
-          evidence edges, and verified inline PMID citations.
+          evidence edges, and clickable inline PMID citations.
         </p>
       </section>
     );
@@ -117,7 +115,7 @@ export default function AnswerCard({ data, loading, error }) {
       )}
 
       <div className="text-[0.95rem] leading-7 text-[var(--mg-text)]">
-        {renderWithCitations(data.answer, citationMap)}
+        {renderWithCitations(data.answer, citationMap, onOpenPaper)}
       </div>
 
       {data.key_findings?.length > 0 && (
@@ -132,7 +130,7 @@ export default function AnswerCard({ data, loading, error }) {
                 className="flex gap-2.5 text-sm leading-6 text-[var(--mg-text)]"
               >
                 <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--mg-primary)]" />
-                <span>{renderWithCitations(finding, citationMap)}</span>
+                <span>{renderWithCitations(finding, citationMap, onOpenPaper)}</span>
               </li>
             ))}
           </ul>
@@ -146,7 +144,7 @@ export default function AnswerCard({ data, loading, error }) {
           </h3>
           <ul className="space-y-1 text-sm leading-6">
             {data.polarity_or_conflict_notes.map((note, idx) => (
-              <li key={idx}>{renderWithCitations(note, citationMap)}</li>
+              <li key={idx}>{renderWithCitations(note, citationMap, onOpenPaper)}</li>
             ))}
           </ul>
         </div>
@@ -159,12 +157,11 @@ export default function AnswerCard({ data, loading, error }) {
           </h3>
           <div className="grid sm:grid-cols-2 gap-2.5">
             {data.citations.map((citation) => (
-              <a
+              <button
                 key={citation.pmid}
-                href={citation.source_url || `https://pubmed.ncbi.nlm.nih.gov/${citation.pmid}/`}
-                target="_blank"
-                rel="noreferrer"
-                className="mg-subcard p-3 block hover:border-[var(--mg-primary)] transition-colors"
+                type="button"
+                onClick={() => onOpenPaper?.(citation.pmid)}
+                className="mg-subcard p-3 block w-full text-left hover:border-[var(--mg-primary)] transition-colors cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <span className="citation-chip">PMID {citation.pmid}</span>
@@ -180,14 +177,16 @@ export default function AnswerCard({ data, loading, error }) {
                   </div>
                 </div>
                 <p className="text-xs font-semibold text-[var(--mg-text)] line-clamp-2">
-                  {citation.title || "View abstract on PubMed"}
+                  {citation.title || "Inspect paper abstract & relations"}
                 </p>
                 {(citation.journal || citation.publication_date) && (
                   <p className="mt-1 text-[11px] text-[var(--mg-text-muted)] truncate">
-                    {[citation.journal, citation.publication_date].filter(Boolean).join(" · ")}
+                    {[citation.journal, citation.publication_date]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
                 )}
-              </a>
+              </button>
             ))}
           </div>
         </div>

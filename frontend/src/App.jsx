@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
-import { askMedGraph, getHealth, getStats } from "./api/medgraph";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { askMedGraph, getEntity, getHealth, getPaper, getStats } from "./api/medgraph";
 import AnswerCard from "./components/AnswerCard";
+import DetailDrawer from "./components/DetailDrawer";
 import QueryPanel from "./components/QueryPanel";
 import RetrievalDetails from "./components/RetrievalDetails";
 import StatsStrip from "./components/StatsStrip";
+import SubgraphViewer from "./components/SubgraphViewer";
 
 export default function App() {
   const [health, setHealth] = useState(null);
@@ -18,6 +20,12 @@ export default function App() {
   const [result, setResult] = useState(null);
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState("");
+
+  const [drawerStack, setDrawerStack] = useState([]);
+  const [drawerData, setDrawerData] = useState(null);
+  const [drawerLoading, setDrawerLoading] = useState(false);
+  const [drawerError, setDrawerError] = useState("");
+  const drawerReqRef = useRef(0);
 
   const loadMetadata = useCallback(async () => {
     setStatsLoading(true);
@@ -41,6 +49,75 @@ export default function App() {
   useEffect(() => {
     loadMetadata();
   }, [loadMetadata]);
+
+  const loadDrawerItem = useCallback(async (target) => {
+    const reqId = ++drawerReqRef.current;
+    setDrawerLoading(true);
+    setDrawerError("");
+    setDrawerData(null);
+    try {
+      const payload =
+        target.kind === "paper" ? await getPaper(target.id) : await getEntity(target.id);
+      if (reqId === drawerReqRef.current) {
+        setDrawerData(payload);
+      }
+    } catch (err) {
+      if (reqId === drawerReqRef.current) {
+        setDrawerError(err.message || "Failed to fetch details.");
+      }
+    } finally {
+      if (reqId === drawerReqRef.current) {
+        setDrawerLoading(false);
+      }
+    }
+  }, []);
+
+  const openPaper = useCallback(
+    (pmid) => {
+      const id = String(pmid || "").trim();
+      if (!id) return;
+      const target = { kind: "paper", id };
+      setDrawerStack((prev) => {
+        const top = prev[prev.length - 1];
+        if (top && top.kind === target.kind && top.id === target.id) return prev;
+        return [...prev, target];
+      });
+      loadDrawerItem(target);
+    },
+    [loadDrawerItem]
+  );
+
+  const openEntity = useCallback(
+    (entityId) => {
+      const id = String(entityId || "").trim();
+      if (!id) return;
+      const target = { kind: "entity", id };
+      setDrawerStack((prev) => {
+        const top = prev[prev.length - 1];
+        if (top && top.kind === target.kind && top.id === target.id) return prev;
+        return [...prev, target];
+      });
+      loadDrawerItem(target);
+    },
+    [loadDrawerItem]
+  );
+
+  const goBackDrawer = useCallback(() => {
+    setDrawerStack((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.slice(0, -1);
+      loadDrawerItem(next[next.length - 1]);
+      return next;
+    });
+  }, [loadDrawerItem]);
+
+  const closeDrawer = useCallback(() => {
+    drawerReqRef.current += 1;
+    setDrawerStack([]);
+    setDrawerData(null);
+    setDrawerError("");
+    setDrawerLoading(false);
+  }, []);
 
   async function handleAsk(promptText) {
     setAsking(true);
@@ -107,19 +184,11 @@ export default function App() {
       </header>
 
       <main className="mg-shell flex-1 py-6 space-y-5 w-full">
-        <StatsStrip stats={stats} loading={statsLoading} error={statsError} />
-        <QueryPanel
-          query={query}
-          setQuery={setQuery}
-          mode={mode}
-          setMode={setMode}
-          topK={topK}
-          setTopK={setTopK}
-          loading={asking}
-          onSubmit={handleAsk}
-        />
-        <AnswerCard data={result} loading={asking} error={askError} />
-        <RetrievalDetails data={result} />
+        <StatsStrip error="{statsError}" loading="{statsLoading}" stats="{stats}"/>
+        <QueryPanel loading="{asking}" mode="{mode}" onSubmit="{handleAsk}" query="{query}" setMode="{setMode}" setQuery="{setQuery}" setTopK="{setTopK}" topK="{topK}"/>
+        <AnswerCard data="{result}" error="{askError}" loading="{asking}" onOpenPaper="{openPaper}"/>
+        <SubgraphViewer ""} null} onOpenEntity="{openEntity}" onOpenPaper="{openPaper}" queryLabel="{result?.query" querySubgraph="{result?.subgraph" stats="{stats}" ||/>
+        <RetrievalDetails data="{result}" onOpenEntity="{openEntity}" onOpenPaper="{openPaper}"/>
       </main>
 
       <footer className="border-t border-[var(--mg-border)] bg-white/70">
@@ -128,6 +197,8 @@ export default function App() {
           <span className="mg-mono">FastAPI · Neo4j AuraDB · Gemini</span>
         </div>
       </footer>
+
+      <DetailDrawer data="{drawerData}" error="{drawerError}" loading="{drawerLoading}" onBack="{goBackDrawer}" onClose="{closeDrawer}" onOpenEntity="{openEntity}" onOpenPaper="{openPaper}" stack="{drawerStack}"/>
     </div>
   );
 }

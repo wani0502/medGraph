@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { getPolarityStyle } from "../constants/graphTheme";
 
 const TABS = [
   { id: "papers", label: "Papers" },
@@ -7,13 +8,7 @@ const TABS = [
   { id: "entities", label: "Entities" },
 ];
 
-const POLARITY_STYLES = {
-  positive: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  negative: "bg-rose-50 text-rose-700 border-rose-200",
-  uncertain: "bg-amber-50 text-amber-800 border-amber-200",
-};
-
-export default function RetrievalDetails({ data }) {
+export default function RetrievalDetails({ data, onOpenPaper, onOpenEntity }) {
   const [activeTab, setActiveTab] = useState("papers");
 
   if (!data) return null;
@@ -64,14 +59,13 @@ export default function RetrievalDetails({ data }) {
             papers.map((paper) => (
               <div key={paper.pmid} className="mg-subcard p-3.5 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <a
-                    href={paper.source_url || `https://pubmed.ncbi.nlm.nih.gov/${paper.pmid}/`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="citation-chip"
+                  <button
+                    type="button"
+                    onClick={() => onOpenPaper?.(paper.pmid)}
+                    className="citation-chip cursor-pointer"
                   >
                     PMID {paper.pmid}
-                  </a>
+                  </button>
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] mg-mono text-[var(--mg-text-muted)]">
                     <span>RRF {paper.rrf_score}</span>
                     {paper.vector_rank && <span>vec#{paper.vector_rank}</span>}
@@ -79,7 +73,13 @@ export default function RetrievalDetails({ data }) {
                     {paper.graph_hits > 0 && <span>graph×{paper.graph_hits}</span>}
                   </div>
                 </div>
-                <p className="text-sm font-semibold text-[var(--mg-text)]">{paper.title}</p>
+                <button
+                  type="button"
+                  onClick={() => onOpenPaper?.(paper.pmid)}
+                  className="text-sm font-semibold text-[var(--mg-text)] hover:text-[var(--mg-primary)] text-left cursor-pointer"
+                >
+                  {paper.title}
+                </button>
                 <p className="text-xs text-[var(--mg-text-muted)] line-clamp-2">
                   {paper.abstract}
                 </p>
@@ -100,32 +100,43 @@ export default function RetrievalDetails({ data }) {
               <div key={edge.evidence_id || idx} className="mg-subcard p-3.5 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
-                    <span className="text-[var(--mg-text)]">{edge.source_name}</span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenEntity?.(edge.source_id)}
+                      className="mg-entity-link"
+                    >
+                      {edge.source_name}
+                    </button>
                     <span className="mg-mono rounded bg-teal-50 border border-teal-200 px-1.5 py-0.5 text-[10px] text-teal-800">
                       {edge.relation}
                     </span>
-                    <span className="text-[var(--mg-text)]">{edge.target_name}</span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenEntity?.(edge.target_id)}
+                      className="mg-entity-link"
+                    >
+                      {edge.target_name}
+                    </button>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span
                       className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize ${
-                        POLARITY_STYLES[edge.polarity] || "bg-slate-50 text-slate-700 border-slate-200"
+                        getPolarityStyle(edge.polarity).badge
                       }`}
                     >
                       {edge.polarity}
                     </span>
-                    <a
-                      href={`https://pubmed.ncbi.nlm.nih.gov/${edge.pmid}/`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="citation-chip"
+                    <button
+                      type="button"
+                      onClick={() => onOpenPaper?.(edge.pmid)}
+                      className="citation-chip cursor-pointer"
                     >
                       PMID {edge.pmid}
-                    </a>
+                    </button>
                   </div>
                 </div>
                 <p className="text-xs leading-5 text-[var(--mg-text-muted)] italic">
-                  "{edge.evidence_sentence}"
+                  “{edge.evidence_sentence}”
                 </p>
               </div>
             ))
@@ -141,21 +152,46 @@ export default function RetrievalDetails({ data }) {
             </p>
           ) : (
             paths.map((path, idx) => (
-              <div key={idx} className="mg-subcard p-3 flex flex-wrap items-center justify-between gap-2">
+              <div
+                key={idx}
+                className="mg-subcard p-3 flex flex-wrap items-center justify-between gap-2"
+              >
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <span className="font-semibold">{path.start_name}</span>
                   <span className="mg-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70">
                     {path.rel1}
                   </span>
-                  <span className="font-semibold text-[var(--mg-primary)]">{path.bridge_name}</span>
+                  <span className="font-semibold text-[var(--mg-primary)]">
+                    {path.bridge_name}
+                  </span>
                   <span className="mg-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70">
                     {path.rel2}
                   </span>
                   <span className="font-semibold">{path.end_name}</span>
                 </div>
-                <span className="rounded-full border border-[var(--mg-border)] bg-white px-2 py-0.5 text-[10px] font-semibold text-[var(--mg-text-muted)]">
-                  {path.cross_paper ? "cross-paper" : "same-paper"}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {path.pmid1 && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPaper?.(path.pmid1)}
+                      className="citation-chip cursor-pointer"
+                    >
+                      {path.pmid1}
+                    </button>
+                  )}
+                  {path.pmid2 && path.pmid2 !== path.pmid1 && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPaper?.(path.pmid2)}
+                      className="citation-chip cursor-pointer"
+                    >
+                      {path.pmid2}
+                    </button>
+                  )}
+                  <span className="rounded-full border border-[var(--mg-border)] bg-white px-2 py-0.5 text-[10px] font-semibold text-[var(--mg-text-muted)]">
+                    {path.cross_paper ? "cross-paper" : "same-paper"}
+                  </span>
+                </div>
               </div>
             ))
           )}
@@ -170,12 +206,18 @@ export default function RetrievalDetails({ data }) {
             </p>
           ) : (
             entities.map((entity) => (
-              <div key={entity.id} className="mg-subcard px-3 py-2 space-y-0.5">
+              <button
+                key={entity.id}
+                type="button"
+                onClick={() => onOpenEntity?.(entity.id)}
+                className="mg-subcard px-3 py-2 space-y-0.5 text-left hover:border-[var(--mg-primary)] transition-colors cursor-pointer"
+              >
                 <p className="text-xs font-bold text-[var(--mg-text)]">{entity.name}</p>
                 <p className="text-[11px] text-[var(--mg-text-muted)] mg-mono">
-                  {entity.type} · {(entity.match_sources || []).join("+")} · {entity.paper_count} papers
+                  {entity.type} · {(entity.match_sources || []).join("+")} ·{" "}
+                  {entity.paper_count} papers
                 </p>
-              </div>
+              </button>
             ))
           )}
         </div>
