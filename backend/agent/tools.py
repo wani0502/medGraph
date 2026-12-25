@@ -1,37 +1,36 @@
-from collections import OrderedDict
-import threading
-
+from backend.agent.memory import (
+    get_live_entity,
+    get_live_paper,
+    get_live_paper_relations,
+    get_live_query_cache,
+    save_live_query_cache,
+    upsert_live_papers,
+    upsert_live_subgraph,
+)
+import re
 from backend.graph.neo4j_client import neo4j_client
 from backend.ingestion.pubmed_client import PubMedClient
 from backend.retrieval.hybrid_retriever import HybridGraphRetriever
 
-_CACHE_LOCK = threading.Lock()
-_LIVE_PAPER_CACHE: OrderedDict[str, dict] = OrderedDict()
-_PUBMED_QUERY_CACHE: OrderedDict[str, list[dict]] = OrderedDict()
-_MAX_PAPER_CACHE = 200
-_MAX_QUERY_CACHE = 50
-
 
 def cache_live_papers(papers: list[dict]) -> None:
-    with _CACHE_LOCK:
-        for paper in papers:
-            pmid = str(paper.get("pmid", "")).strip()
-            if not pmid:
-                continue
-            _LIVE_PAPER_CACHE[pmid] = dict(paper)
-            _LIVE_PAPER_CACHE.move_to_end(pmid)
-            while len(_LIVE_PAPER_CACHE) > _MAX_PAPER_CACHE:
-                _LIVE_PAPER_CACHE.popitem(last=False)
+    upsert_live_papers(papers)
 
 
 def get_cached_live_paper(pmid: str) -> dict | None:
-    key = str(pmid).strip()
-    with _CACHE_LOCK:
-        paper = _LIVE_PAPER_CACHE.get(key)
-        if paper is not None:
-            _LIVE_PAPER_CACHE.move_to_end(key)
-            return dict(paper)
-    return None
+    return get_live_paper(pmid)
+
+
+def get_cached_live_paper_relations(pmid: str) -> list[dict]:
+    return get_live_paper_relations(pmid)
+
+
+def cache_live_subgraph(nodes: list[dict], edges: list[dict]) -> None:
+    upsert_live_subgraph(nodes, edges)
+
+
+def get_cached_live_entity(entity_id: str, limit: int = 40) -> dict | None:
+    return get_live_entity(entity_id, limit=limit)
 
 
 def search_hybrid(
@@ -158,29 +157,99 @@ def find_multi_hop_path(
     return paths
 
 
+# def fetch_live_pubmed(
+#     query: str,
+#     max_search: int = 8,
+#     max_papers: int = 5,
+# ) -> dict:
+#     clean_query = query.strip()
+#     if not clean_query:
+#         return {"papers": [], "cached": False, "error": "Empty PubMed query"}
+
+#     cached_papers = get_live_query_cache(clean_query, max_age_days=7)
+#     if cached_papers:
+#         return {
+#             "papers": cached_papers[:max_papers],
+#             "cached": True,
+#             "error": None,
+#         }
+
+#     try:
+#         client = PubMedClient(tool="medgraph")
+#         pmids = client.search_pmids(clean_query, max_results=max_search)
+#         if not pmids:
+#             return {"papers": [], "cached": False, "error": None}
+#         raw_papers = client.fetch_papers(pmids, batch_size=max_search)
+#         live_papers = []
+#         for paper in raw_papers[:max_papers]:
+#             live_papers.append(
+#                 {
+#                     **paper,
+#                     "sources": ["pubmed_live"],
+#                     "rrf_score": None,
+#                     "vector_rank": None,
+#                     "bm25_rank": None,
+#                     "graph_rank": None,
+#                     "graph_hits": 0,
+#                     "live_fetched": True,
+#                 }
+#             )
+#         if live_papers:
+#             upsert_live_papers(live_papers)
+#             save_live_query_cache(clean_query, [str(p["pmid"]) for p in live_papers])
+#         return {"papers": live_papers, "cached": False, "error": None}
+#     except Exception as exc:
+#         return {"papers": [], "cached": False, "error": str(exc)}
+
+_STOPWORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does",
+    "for", "from", "have", "how", "i", "in", "is", "it", "me", "my",
+    "non", "of", "on", "or", "patient", "patients", "prevent", "prevention",
+    "safe", "should", "sugar", "that", "the", "this", "to", "what", "when",
+    "which", "with", "method", "methods",
+}
+
+
+def _fallback_broad_queries(query: str) -> list[str]:
+    tokens = [
+        t
+        for t in re.findall(r"[A-Za-z0-9]+", (query or "").lower())
+        if len(t) >= 3 and t not in _STOPWORDS
+    ]
+    tokens = list(dict.fromkeys(tokens))
+    candidates = []
+    if len(tokens) >= 4:
+        candidates.append(" ".join(tokens[:3]))
+    if len(tokens) >= 3:
+        candidates.append(" ".join(tokens[:2]))
+    if len(tokens) >= 2:
+        candidates.append(f"{tokens[0]} {tokens[-1]}")
+    lower_orig = (query or "").strip().lower()
+    return [c for c in dict.fromkeys(candidates) if c and c != lower_orig]
+
+
 def fetch_live_pubmed(
     query: str,
-    max_search: int = 8,
+    max_search: int = 12,
     max_papers: int = 5,
 ) -> dict:
     clean_query = query.strip()
     if not clean_query:
         return {"papers": [], "cached": False, "error": "Empty PubMed query"}
 
-    cache_key = clean_query.lower()
-    with _CACHE_LOCK:
-        cached_papers = _PUBMED_QUERY_CACHE.get(cache_key)
-        if cached_papers is not None:
-            _PUBMED_QUERY_CACHE.move_to_end(cache_key)
-            return {
-                "papers": [dict(p) for p in cached_papers],
-                "cached": True,
-                "error": None,
-            }
+    cached_papers = get_live_query_cache(clean_query, max_age_days=7)
+    if cached_papers:
+        return {
+            "papers": cached_papers[:max_papers],
+            "cached": True,
+            "error": None,
+        }
 
     try:
         client = PubMedClient(tool="medgraph")
-        pmids = client.search_pmids(clean_query, max_results=max_search)
+        pmids = client.search_pmids(f"({clean_query}) AND hasabstract", max_results=max_search)
+        if not pmids:
+            pmids = client.search_pmids(clean_query, max_results=max_search)
         if not pmids:
             return {"papers": [], "cached": False, "error": None}
         raw_papers = client.fetch_papers(pmids, batch_size=max_search)
@@ -199,12 +268,65 @@ def fetch_live_pubmed(
                 }
             )
         if live_papers:
-            cache_live_papers(live_papers)
-            with _CACHE_LOCK:
-                _PUBMED_QUERY_CACHE[cache_key] = [dict(p) for p in live_papers]
-                _PUBMED_QUERY_CACHE.move_to_end(cache_key)
-                while len(_PUBMED_QUERY_CACHE) > _MAX_QUERY_CACHE:
-                    _PUBMED_QUERY_CACHE.popitem(last=False)
+            upsert_live_papers(live_papers)
+            save_live_query_cache(clean_query, [str(p["pmid"]) for p in live_papers])
         return {"papers": live_papers, "cached": False, "error": None}
     except Exception as exc:
         return {"papers": [], "cached": False, "error": str(exc)}
+
+
+def fetch_live_pubmed_multi(
+    queries: list[str],
+    max_search: int = 12,
+    max_papers: int = 6,
+) -> dict:
+    ordered: list[str] = []
+    seen_q: set[str] = set()
+    for raw in queries or []:
+        cleaned = re.sub(r"\s+", " ", (raw or "").strip())
+        if cleaned and cleaned.lower() not in seen_q:
+            seen_q.add(cleaned.lower())
+            ordered.append(cleaned)
+    if not ordered:
+        return {"papers": [], "cached": False, "queries_run": [], "error": "Empty PubMed query"}
+
+    merged: list[dict] = []
+    seen_pmids: set[str] = set()
+    queries_run: list[str] = []
+    ran_lower: set[str] = set()
+    errors: list[str] = []
+    all_cached = True
+    per_query = 4 if len(ordered) >= 2 else max_papers
+
+    def _run_batch(batch_queries: list[str]) -> None:
+        nonlocal all_cached
+        for q in batch_queries:
+            if len(merged) >= max_papers:
+                break
+            if q.lower() in ran_lower:
+                continue
+            ran_lower.add(q.lower())
+            queries_run.append(q)
+            outcome = fetch_live_pubmed(q, max_search=max_search, max_papers=per_query)
+            if outcome.get("error"):
+                errors.append(f"{q}: {outcome['error']}")
+            if not outcome.get("cached"):
+                all_cached = False
+            for paper in outcome.get("papers") or []:
+                pmid = str(paper.get("pmid") or "").strip()
+                if pmid and pmid not in seen_pmids:
+                    seen_pmids.add(pmid)
+                    merged.append(paper)
+                    if len(merged) >= max_papers:
+                        break
+
+    _run_batch(ordered[:3])
+    if not merged:
+        _run_batch(_fallback_broad_queries(ordered[0]))
+
+    return {
+        "papers": merged[:max_papers],
+        "cached": bool(merged) and all_cached,
+        "queries_run": queries_run,
+        "error": "; ".join(errors) if (not merged and errors) else None,
+    }

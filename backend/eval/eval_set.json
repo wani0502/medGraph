@@ -1,0 +1,142 @@
+[
+  {
+    "id": "q01",
+    "query": "Which drugs treat Type 2 Diabetes Mellitus or fractures related to obesity?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": ["38732046", "37440585", "37049856", "32200501"],
+    "expected_terms": ["bisphosphonates", "denosumab", "teriparatide", "metformin", "bariatric"],
+    "expect_polarity_note": false,
+    "expect_insufficient": false
+  },
+  {
+    "id": "q02",
+    "query": "How is obesity linked to insulin resistance and cardiovascular disease?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": ["33116712", "32717814", "22820893", "38946722"],
+    "expected_terms": ["insulin resistance", "cardiovascular", "obesity"],
+    "expect_polarity_note": false,
+    "expect_insufficient": false
+  },
+  {
+    "id": "q03",
+    "query": "What role does gut microbiota or short sleep duration play in metabolic risk?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": ["34779405", "39040013", "24808896", "33178196", "26188221"],
+    "expected_terms": ["sleep", "microbiota", "obesity"],
+    "expect_polarity_note": false,
+    "expect_insufficient": false
+  },
+  {
+    "id": "q04",
+    "query": "What bone fracture treatments are studied in patients with obesity and Type 2 Diabetes?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": ["38732046", "37440585"],
+    "expected_terms": ["fracture", "bisphosphonates", "osteoporosis"],
+    "expect_polarity_note": false,
+    "expect_insufficient": false
+  },
+  {
+    "id": "q05",
+    "query": "Is acyl-ghrelin established for treating Type 2 Diabetes Mellitus?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": ["27899023"],
+    "expected_terms": ["ghrelin"],
+    "expect_polarity_note": true,
+    "expect_insufficient": false
+  },
+  {
+    "id": "q06",
+    "query": "How does surgical treatment help youth with Type 2 Diabetes Mellitus?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": ["32200501"],
+    "expected_terms": ["bariatric", "surgical"],
+    "expect_polarity_note": false,
+    "expect_insufficient": false
+  },
+  {
+    "id": "q07",
+    "query": "What role does Galectin-1 play in obesity and Type 2 Diabetes?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": ["36295832"],
+    "expected_terms": ["galectin-1"],
+    "expect_polarity_note": false,
+    "expect_insufficient": false
+  },
+  {
+    "id": "q08",
+    "query": "How are fetuin-A and angiopoietins involved in obesity and Type 2 Diabetes Mellitus?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": ["22820893"],
+    "expected_terms": ["fetuin-a", "angiopoietin"],
+    "expect_polarity_note": false,
+    "expect_insufficient": false
+  },
+  {
+    "id": "q09",
+    "query": "How does T-bet link obesity with Type 2 Diabetes?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": ["25092994"],
+    "expected_terms": ["t-bet"],
+    "expect_polarity_note": false,
+    "expect_insufficient": false
+  },
+  {
+    "id": "q10",
+    "query": "What connects oxidative stress to heart failure in obesity and Type 2 Diabetes?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": ["32717814"],
+    "expected_terms": ["oxidative stress", "heart failure"],
+    "expect_polarity_note": false,
+    "expect_insufficient": false
+  },
+  {
+    "id": "q11",
+    "query": "What signaling pathways contribute to obesity-related complications?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": ["38946722"],
+    "expected_terms": ["signaling"],
+    "expect_polarity_note": false,
+    "expect_insufficient": false
+  },
+  {
+    "id": "q12",
+    "query": "What is the relationship between sleep apnea and obesity?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": ["27519139", "34779405"],
+    "expected_terms": ["sleep"],
+    "expect_polarity_note": false,
+    "expect_insufficient": false
+  },
+  {
+    "id": "q13",
+    "query": "Which drug treats pneumonia?",
+    "in_corpus": false,
+    "rag_check": true,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true
+  },
+  {
+    "id": "q14",
+    "query": "Which drugs are contraindicated for Type 2 Diabetes Mellitus?",
+    "in_corpus": false,
+    "rag_check": true,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true
+  }
+]

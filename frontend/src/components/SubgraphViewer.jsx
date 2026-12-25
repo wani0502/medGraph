@@ -56,10 +56,19 @@ function computeLayout(rawNodes, rawEdges) {
 
   const simNodes = nodes.map((node, idx) => {
     const deg = degree.get(node.id) || 0;
-    const mentionBoost = node.mention_count ? Math.min(4, Math.log2(node.mention_count + 1) * 0.65) : 0;
-    const r = Math.min(24, Math.max(13, 12 + Math.sqrt(deg) * 2.1 + mentionBoost + (node.seed ? 2.5 : 0)));
-    const angle = (idx / Math.max(nodes.length, 1)) * Math.PI * 2 + (hashString(node.id) % 31) * 0.01;
-    const dist = node.seed ? baseRadius * 0.45 : baseRadius * (0.72 + (hashString(node.id) % 28) / 100);
+    const mentionBoost = node.mention_count
+      ? Math.min(4, Math.log2(node.mention_count + 1) * 0.65)
+      : 0;
+    const r = Math.min(
+      24,
+      Math.max(13, 12 + Math.sqrt(deg) * 2.1 + mentionBoost + (node.seed ? 2.5 : 0))
+    );
+    const angle =
+      (idx / Math.max(nodes.length, 1)) * Math.PI * 2 +
+      (hashString(node.id) % 31) * 0.01;
+    const dist = node.seed
+      ? baseRadius * 0.45
+      : baseRadius * (0.72 + (hashString(node.id) % 28) / 100);
     return {
       ...node,
       r,
@@ -125,7 +134,6 @@ function computeLayout(rawNodes, rawEdges) {
       const centerPull = node.seed ? 0.022 : 0.011;
       node.vx += (cx - node.x) * centerPull;
       node.vy += (cy - node.y) * centerPull;
-
       node.vx *= 0.8;
       node.vy *= 0.8;
 
@@ -144,7 +152,10 @@ function computeLayout(rawNodes, rawEdges) {
 
   const pairGroups = new Map();
   for (const edge of validEdges) {
-    const key = edge.source < edge.target ? `${edge.source}__${edge.target}` : `${edge.target}__${edge.source}`;
+    const key =
+      edge.source < edge.target
+        ? `${edge.source}__${edge.target}`
+        : `${edge.target}__${edge.source}`;
     if (!pairGroups.has(key)) pairGroups.set(key, []);
     pairGroups.get(key).push(edge);
   }
@@ -156,7 +167,9 @@ function computeLayout(rawNodes, rawEdges) {
       const flip = edge.source > edge.target ? -1 : 1;
       layoutEdges.push({
         ...edge,
-        key: edge.id || `${edge.source}-${edge.relation}-${edge.target}-${edge.pmid || idx}-${idx}`,
+        key:
+          edge.id ||
+          `${edge.source}-${edge.relation}-${edge.target}-${edge.pmid || idx}-${idx}`,
         pairIndex: idx,
         pairTotal: total,
         flip,
@@ -210,6 +223,11 @@ function buildEdgePath(edge, srcPos, tgtPos, srcR, tgtR) {
 export default function SubgraphViewer({
   querySubgraph,
   queryLabel,
+  hasQueryResult = false,
+  localRelevant = true,
+  livePubmedUsed = false,
+  livePubmedCount = 0,
+  liveGraphUsed = false,
   stats,
   onOpenPaper,
   onOpenEntity,
@@ -270,16 +288,19 @@ export default function SubgraphViewer({
   }, [loadExploreSlice]);
 
   useEffect(() => {
-    if (querySubgraph?.nodes?.length) {
+    if (hasQueryResult) {
       setSourceMode("query");
       setSelectedEdgeKey(null);
       setFocusedNodeId(null);
       setZoom(1);
       setPan({ x: 0, y: 0 });
     }
-  }, [querySubgraph]);
+  }, [querySubgraph, hasQueryResult]);
 
-  const activeGraph = sourceMode === "query" && hasQuerySubgraph ? querySubgraph : exploreGraph;
+  const activeGraph =
+    sourceMode === "query" && (hasQuerySubgraph || hasQueryResult)
+      ? querySubgraph || { nodes: [], edges: [] }
+      : exploreGraph;
 
   const layout = useMemo(
     () => computeLayout(activeGraph.nodes, activeGraph.edges),
@@ -297,7 +318,10 @@ export default function SubgraphViewer({
     setFocusedNodeId(null);
   }, [layout]);
 
-  const nodeById = useMemo(() => new Map(layout.nodes.map((n) => [n.id, n])), [layout.nodes]);
+  const nodeById = useMemo(
+    () => new Map(layout.nodes.map((n) => [n.id, n])),
+    [layout.nodes]
+  );
 
   const selectedEdge = useMemo(
     () => layout.edges.find((e) => e.key === selectedEdgeKey) || null,
@@ -422,8 +446,7 @@ export default function SubgraphViewer({
 
   const relationOptions = useMemo(() => {
     const keys = Object.keys(stats?.relations || {});
-    const merged = Array.from(new Set([...keys, ...RELATION_TYPES]));
-    return merged;
+    return Array.from(new Set([...keys, ...RELATION_TYPES]));
   }, [stats]);
 
   const showAllEdgeLabels = layout.edges.length <= 26;
@@ -432,13 +455,24 @@ export default function SubgraphViewer({
   return (
     <section id="subgraph-section" className="mg-card p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-[var(--mg-text)]">
-            Interactive Knowledge Subgraph
-          </h2>
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-bold text-[var(--mg-text)]">
+              Interactive Knowledge Subgraph
+            </h2>
+            {sourceMode === "query" && liveGraphUsed && (
+              <span className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-[10px] font-semibold text-teal-700">
+                Live PubMed Graph · Session Only
+              </span>
+            )}
+          </div>
           <p className="text-xs text-[var(--mg-text-muted)]">
-            {sourceMode === "query" && hasQuerySubgraph
-              ? `Query evidence graph${queryLabel ? ` for “${truncateLabel(queryLabel, 58)}”` : ""}`
+            {sourceMode === "query" && hasQueryResult
+              ? hasQuerySubgraph
+                ? liveGraphUsed && !localRelevant
+                  ? `Dynamically extracted from ${livePubmedCount} live PubMed abstracts${queryLabel ? ` for “${truncateLabel(queryLabel, 50)}”` : ""}`
+                  : `Query evidence graph${queryLabel ? ` for “${truncateLabel(queryLabel, 58)}”` : ""}`
+                : `No graph edges${queryLabel ? ` for “${truncateLabel(queryLabel, 58)}”` : ""}`
               : "Live Neo4j graph slice — click nodes for entity details or edges for PubMed evidence"}
           </p>
         </div>
@@ -447,11 +481,14 @@ export default function SubgraphViewer({
           <button
             type="button"
             data-active={sourceMode === "query"}
-            disabled={!hasQuerySubgraph}
+            disabled={!hasQueryResult && !hasQuerySubgraph}
             onClick={() => setSourceMode("query")}
             className="mg-mode-pill disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            Query Subgraph{hasQuerySubgraph ? ` (${querySubgraph.edges?.length || 0})` : ""}
+            Query Subgraph
+            {hasQueryResult || hasQuerySubgraph
+              ? ` (${querySubgraph?.edges?.length || 0})`
+              : ""}
           </button>
           <button
             type="button"
@@ -570,12 +607,20 @@ export default function SubgraphViewer({
         )}
 
         {layout.nodes.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center px-6 space-y-1">
-            <p className="text-sm font-bold text-[var(--mg-text)]">No matching edges</p>
-            <p className="text-xs text-[var(--mg-text-muted)]">
+          <div className="h-full flex flex-col items-center justify-center text-center px-6 space-y-1.5">
+            <p className="text-sm font-bold text-[var(--mg-text)]">
+              {sourceMode === "query" && !localRelevant
+                ? "No extracted edges for this topic"
+                : "No matching edges"}
+            </p>
+            <p className="text-xs text-[var(--mg-text-muted)] max-w-md">
               {sourceMode === "explore"
-                ? "Try clearing the entity or relation filter (for example, CONTRAINDICATED_FOR has 0 edges in the current 200-paper corpus)."
-                : "No graph subgraph was returned for this retrieval mode. Switch to Explore Corpus or run a Hybrid RRF query."}
+                ? "Try clearing the entity or relation filter."
+                : !localRelevant
+                  ? livePubmedUsed
+                    ? `Fetched ${livePubmedCount} live PubMed abstracts, but no high-confidence triples were extracted for plotting.`
+                    : "This topic is outside the local Type 2 Diabetes and obesity graph. Run with Agent + Live PubMed enabled to fetch and build a live graph."
+                  : "No graph subgraph was returned for this query mode. Switch to Hybrid RRF or Explore Corpus."}
             </p>
           </div>
         ) : (
@@ -619,8 +664,11 @@ export default function SubgraphViewer({
                 const isSelected = selectedEdgeKey === edge.key;
                 const isHovered = hoveredEdgeKey === edge.key;
                 const connectedToFocus =
-                  !focusedNodeId || edge.source === focusedNodeId || edge.target === focusedNodeId;
-                const dimmed = focusedNodeId && !connectedToFocus && !isSelected && !isHovered;
+                  !focusedNodeId ||
+                  edge.source === focusedNodeId ||
+                  edge.target === focusedNodeId;
+                const dimmed =
+                  focusedNodeId && !connectedToFocus && !isSelected && !isHovered;
 
                 return (
                   <g
@@ -629,7 +677,9 @@ export default function SubgraphViewer({
                     opacity={dimmed ? 0.16 : isSelected || isHovered ? 1 : 0.78}
                     onPointerDown={(e) => e.stopPropagation()}
                     onMouseEnter={() => setHoveredEdgeKey(edge.key)}
-                    onMouseLeave={() => setHoveredEdgeKey((prev) => (prev === edge.key ? null : prev))}
+                    onMouseLeave={() =>
+                      setHoveredEdgeKey((prev) => (prev === edge.key ? null : prev))
+                    }
                     onClick={(e) => {
                       e.stopPropagation();
                       setSelectedEdgeKey(edge.key);
@@ -664,7 +714,8 @@ export default function SubgraphViewer({
                 const pos = positions[node.id] || { x: node.x, y: node.y };
                 const palette = getEntityColor(node.type);
                 const isSelectedEdgeEnd =
-                  selectedEdge && (selectedEdge.source === node.id || selectedEdge.target === node.id);
+                  selectedEdge &&
+                  (selectedEdge.source === node.id || selectedEdge.target === node.id);
                 const isFocused = focusedNodeId === node.id;
                 const dimmed =
                   (neighborIds && !neighborIds.has(node.id)) ||
@@ -711,7 +762,8 @@ export default function SubgraphViewer({
         )}
 
         <div className="pointer-events-none absolute bottom-2.5 left-3 rounded-lg border border-[var(--mg-border)] bg-white/90 px-2.5 py-1 text-[10px] font-medium text-[var(--mg-text-muted)] mg-mono">
-          {layout.nodes.length} nodes · {layout.edges.length} edges · Drag to pan · Ctrl+Scroll to zoom
+          {layout.nodes.length} nodes · {layout.edges.length} edges · Drag to pan ·
+          Ctrl+Scroll to zoom
         </div>
       </div>
 

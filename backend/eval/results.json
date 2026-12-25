@@ -1,0 +1,815 @@
+{
+  "top_k": 5,
+  "in_corpus_queries": 12,
+  "total_queries": 14,
+  "missing_expected_pmids": [],
+  "retrieval": {
+    "summary": {
+      "bm25": {
+        "num_queries": 12,
+        "top_k": 5,
+        "recall_at_k": 0.8792,
+        "mrr": 0.7569,
+        "hit_at_k": 0.9167,
+        "avg_latency_ms": 0.6
+      },
+      "vector": {
+        "num_queries": 12,
+        "top_k": 5,
+        "recall_at_k": 0.9208,
+        "mrr": 0.9028,
+        "hit_at_k": 1.0,
+        "avg_latency_ms": 701.4
+      },
+      "hybrid": {
+        "num_queries": 12,
+        "top_k": 5,
+        "recall_at_k": 0.8958,
+        "mrr": 0.7944,
+        "hit_at_k": 1.0,
+        "avg_latency_ms": 614.5
+      }
+    },
+    "details": {
+      "bm25": [
+        {
+          "id": "q01",
+          "query": "Which drugs treat Type 2 Diabetes Mellitus or fractures related to obesity?",
+          "expected_pmids": [
+            "38732046",
+            "37440585",
+            "37049856",
+            "32200501"
+          ],
+          "retrieved_pmids": [
+            "38732046",
+            "37440585",
+            "27633134",
+            "30337188",
+            "32200501"
+          ],
+          "recall_at_k": 0.75,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 1.6
+        },
+        {
+          "id": "q02",
+          "query": "How is obesity linked to insulin resistance and cardiovascular disease?",
+          "expected_pmids": [
+            "33116712",
+            "32717814",
+            "22820893",
+            "38946722"
+          ],
+          "retrieved_pmids": [
+            "33178196",
+            "36295832",
+            "25092994",
+            "14689721",
+            "27168062"
+          ],
+          "recall_at_k": 0.0,
+          "mrr": 0.0,
+          "hit_at_k": 0,
+          "latency_ms": 0.5
+        },
+        {
+          "id": "q03",
+          "query": "What role does gut microbiota or short sleep duration play in metabolic risk?",
+          "expected_pmids": [
+            "34779405",
+            "39040013",
+            "24808896",
+            "33178196",
+            "26188221"
+          ],
+          "retrieved_pmids": [
+            "34779405",
+            "24808896",
+            "26188221",
+            "32917030",
+            "33178196"
+          ],
+          "recall_at_k": 0.8,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 0.6
+        },
+        {
+          "id": "q04",
+          "query": "What bone fracture treatments are studied in patients with obesity and Type 2 Diabetes?",
+          "expected_pmids": [
+            "38732046",
+            "37440585"
+          ],
+          "retrieved_pmids": [
+            "38732046",
+            "37440585",
+            "30337188",
+            "32954485",
+            "26921078"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 0.6
+        },
+        {
+          "id": "q05",
+          "query": "Is acyl-ghrelin established for treating Type 2 Diabetes Mellitus?",
+          "expected_pmids": [
+            "27899023"
+          ],
+          "retrieved_pmids": [
+            "39691508",
+            "41704347",
+            "41403999",
+            "27899023",
+            "20647979"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 0.25,
+          "hit_at_k": 1,
+          "latency_ms": 0.5
+        },
+        {
+          "id": "q06",
+          "query": "How does surgical treatment help youth with Type 2 Diabetes Mellitus?",
+          "expected_pmids": [
+            "32200501"
+          ],
+          "retrieved_pmids": [
+            "32200501",
+            "18806081",
+            "24919749",
+            "27473795",
+            "22054146"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 0.5
+        },
+        {
+          "id": "q07",
+          "query": "What role does Galectin-1 play in obesity and Type 2 Diabetes?",
+          "expected_pmids": [
+            "36295832"
+          ],
+          "retrieved_pmids": [
+            "36295832",
+            "22054144",
+            "25816437",
+            "22593429",
+            "32202348"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 0.5
+        },
+        {
+          "id": "q08",
+          "query": "How are fetuin-A and angiopoietins involved in obesity and Type 2 Diabetes Mellitus?",
+          "expected_pmids": [
+            "22820893"
+          ],
+          "retrieved_pmids": [
+            "22820893",
+            "34026577",
+            "28840575",
+            "30445764",
+            "29677533"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 0.5
+        },
+        {
+          "id": "q09",
+          "query": "How does T-bet link obesity with Type 2 Diabetes?",
+          "expected_pmids": [
+            "25092994"
+          ],
+          "retrieved_pmids": [
+            "35868310",
+            "25092994",
+            "24393706",
+            "34026577",
+            "30533003"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 0.5,
+          "hit_at_k": 1,
+          "latency_ms": 0.4
+        },
+        {
+          "id": "q10",
+          "query": "What connects oxidative stress to heart failure in obesity and Type 2 Diabetes?",
+          "expected_pmids": [
+            "32717814"
+          ],
+          "retrieved_pmids": [
+            "32717814",
+            "33116712",
+            "32927712",
+            "32523692",
+            "38310627"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 0.5
+        },
+        {
+          "id": "q11",
+          "query": "What signaling pathways contribute to obesity-related complications?",
+          "expected_pmids": [
+            "38946722"
+          ],
+          "retrieved_pmids": [
+            "38946722",
+            "30218707",
+            "30445764",
+            "40205260",
+            "32202348"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 0.2
+        },
+        {
+          "id": "q12",
+          "query": "What is the relationship between sleep apnea and obesity?",
+          "expected_pmids": [
+            "27519139",
+            "34779405"
+          ],
+          "retrieved_pmids": [
+            "30167574",
+            "38946722",
+            "27519139",
+            "34897733",
+            "34779405"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 0.3333,
+          "hit_at_k": 1,
+          "latency_ms": 0.3
+        }
+      ],
+      "vector": [
+        {
+          "id": "q01",
+          "query": "Which drugs treat Type 2 Diabetes Mellitus or fractures related to obesity?",
+          "expected_pmids": [
+            "38732046",
+            "37440585",
+            "37049856",
+            "32200501"
+          ],
+          "retrieved_pmids": [
+            "38732046",
+            "37440585",
+            "35775076",
+            "26237392",
+            "37049856"
+          ],
+          "recall_at_k": 0.75,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 778.0
+        },
+        {
+          "id": "q02",
+          "query": "How is obesity linked to insulin resistance and cardiovascular disease?",
+          "expected_pmids": [
+            "33116712",
+            "32717814",
+            "22820893",
+            "38946722"
+          ],
+          "retrieved_pmids": [
+            "28656862",
+            "38946722",
+            "33116712",
+            "15501618",
+            "26170839"
+          ],
+          "recall_at_k": 0.5,
+          "mrr": 0.5,
+          "hit_at_k": 1,
+          "latency_ms": 569.6
+        },
+        {
+          "id": "q03",
+          "query": "What role does gut microbiota or short sleep duration play in metabolic risk?",
+          "expected_pmids": [
+            "34779405",
+            "39040013",
+            "24808896",
+            "33178196",
+            "26188221"
+          ],
+          "retrieved_pmids": [
+            "34779405",
+            "39040013",
+            "26188221",
+            "24808896",
+            "32927712"
+          ],
+          "recall_at_k": 0.8,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 711.3
+        },
+        {
+          "id": "q04",
+          "query": "What bone fracture treatments are studied in patients with obesity and Type 2 Diabetes?",
+          "expected_pmids": [
+            "38732046",
+            "37440585"
+          ],
+          "retrieved_pmids": [
+            "38732046",
+            "37440585",
+            "27519130",
+            "35775076",
+            "30337188"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 743.0
+        },
+        {
+          "id": "q05",
+          "query": "Is acyl-ghrelin established for treating Type 2 Diabetes Mellitus?",
+          "expected_pmids": [
+            "27899023"
+          ],
+          "retrieved_pmids": [
+            "27899023",
+            "39281096",
+            "31124035",
+            "41704347",
+            "37951841"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 613.5
+        },
+        {
+          "id": "q06",
+          "query": "How does surgical treatment help youth with Type 2 Diabetes Mellitus?",
+          "expected_pmids": [
+            "32200501"
+          ],
+          "retrieved_pmids": [
+            "32200501",
+            "18806081",
+            "27473795",
+            "27974926",
+            "21437133"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 545.3
+        },
+        {
+          "id": "q07",
+          "query": "What role does Galectin-1 play in obesity and Type 2 Diabetes?",
+          "expected_pmids": [
+            "36295832"
+          ],
+          "retrieved_pmids": [
+            "36295832",
+            "21348821",
+            "22820893",
+            "25092994",
+            "26650242"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 684.5
+        },
+        {
+          "id": "q08",
+          "query": "How are fetuin-A and angiopoietins involved in obesity and Type 2 Diabetes Mellitus?",
+          "expected_pmids": [
+            "22820893"
+          ],
+          "retrieved_pmids": [
+            "22820893",
+            "26557957",
+            "31208019",
+            "21348821",
+            "38732002"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 802.2
+        },
+        {
+          "id": "q09",
+          "query": "How does T-bet link obesity with Type 2 Diabetes?",
+          "expected_pmids": [
+            "25092994"
+          ],
+          "retrieved_pmids": [
+            "25092994",
+            "35868310",
+            "28779366",
+            "30218707",
+            "25573740"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 734.7
+        },
+        {
+          "id": "q10",
+          "query": "What connects oxidative stress to heart failure in obesity and Type 2 Diabetes?",
+          "expected_pmids": [
+            "32717814"
+          ],
+          "retrieved_pmids": [
+            "32717814",
+            "41010448",
+            "32183037",
+            "32523692",
+            "33116712"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 823.0
+        },
+        {
+          "id": "q11",
+          "query": "What signaling pathways contribute to obesity-related complications?",
+          "expected_pmids": [
+            "38946722"
+          ],
+          "retrieved_pmids": [
+            "38946722",
+            "32183037",
+            "30263000",
+            "21348821",
+            "33116712"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 692.6
+        },
+        {
+          "id": "q12",
+          "query": "What is the relationship between sleep apnea and obesity?",
+          "expected_pmids": [
+            "27519139",
+            "34779405"
+          ],
+          "retrieved_pmids": [
+            "30167574",
+            "31092512",
+            "34779405",
+            "27519139",
+            "38946722"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 0.3333,
+          "hit_at_k": 1,
+          "latency_ms": 719.1
+        }
+      ],
+      "hybrid": [
+        {
+          "id": "q01",
+          "query": "Which drugs treat Type 2 Diabetes Mellitus or fractures related to obesity?",
+          "expected_pmids": [
+            "38732046",
+            "37440585",
+            "37049856",
+            "32200501"
+          ],
+          "retrieved_pmids": [
+            "38732046",
+            "37440585",
+            "32200501",
+            "37049856",
+            "27899023"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 1267.1
+        },
+        {
+          "id": "q02",
+          "query": "How is obesity linked to insulin resistance and cardiovascular disease?",
+          "expected_pmids": [
+            "33116712",
+            "32717814",
+            "22820893",
+            "38946722"
+          ],
+          "retrieved_pmids": [
+            "14689721",
+            "33116712",
+            "36295832",
+            "33178196",
+            "28656862"
+          ],
+          "recall_at_k": 0.25,
+          "mrr": 0.5,
+          "hit_at_k": 1,
+          "latency_ms": 614.3
+        },
+        {
+          "id": "q03",
+          "query": "What role does gut microbiota or short sleep duration play in metabolic risk?",
+          "expected_pmids": [
+            "34779405",
+            "39040013",
+            "24808896",
+            "33178196",
+            "26188221"
+          ],
+          "retrieved_pmids": [
+            "34779405",
+            "24808896",
+            "39040013",
+            "26188221",
+            "33178196"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 518.9
+        },
+        {
+          "id": "q04",
+          "query": "What bone fracture treatments are studied in patients with obesity and Type 2 Diabetes?",
+          "expected_pmids": [
+            "38732046",
+            "37440585"
+          ],
+          "retrieved_pmids": [
+            "38732046",
+            "32954485",
+            "37440585",
+            "37049856",
+            "27519130"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 539.8
+        },
+        {
+          "id": "q05",
+          "query": "Is acyl-ghrelin established for treating Type 2 Diabetes Mellitus?",
+          "expected_pmids": [
+            "27899023"
+          ],
+          "retrieved_pmids": [
+            "41704347",
+            "39691508",
+            "27899023",
+            "39281096",
+            "31124035"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 0.3333,
+          "hit_at_k": 1,
+          "latency_ms": 536.5
+        },
+        {
+          "id": "q06",
+          "query": "How does surgical treatment help youth with Type 2 Diabetes Mellitus?",
+          "expected_pmids": [
+            "32200501"
+          ],
+          "retrieved_pmids": [
+            "32200501",
+            "27473795",
+            "21437133",
+            "24919749",
+            "18806081"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 550.9
+        },
+        {
+          "id": "q07",
+          "query": "What role does Galectin-1 play in obesity and Type 2 Diabetes?",
+          "expected_pmids": [
+            "36295832"
+          ],
+          "retrieved_pmids": [
+            "36295832",
+            "22820893",
+            "22054144",
+            "25816437",
+            "22593429"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 551.4
+        },
+        {
+          "id": "q08",
+          "query": "How are fetuin-A and angiopoietins involved in obesity and Type 2 Diabetes Mellitus?",
+          "expected_pmids": [
+            "22820893"
+          ],
+          "retrieved_pmids": [
+            "22820893",
+            "29677533",
+            "28840575",
+            "26557957",
+            "34026577"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 576.1
+        },
+        {
+          "id": "q09",
+          "query": "How does T-bet link obesity with Type 2 Diabetes?",
+          "expected_pmids": [
+            "25092994"
+          ],
+          "retrieved_pmids": [
+            "35868310",
+            "25092994",
+            "24393706",
+            "34026577",
+            "20187726"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 0.5,
+          "hit_at_k": 1,
+          "latency_ms": 527.6
+        },
+        {
+          "id": "q10",
+          "query": "What connects oxidative stress to heart failure in obesity and Type 2 Diabetes?",
+          "expected_pmids": [
+            "32717814"
+          ],
+          "retrieved_pmids": [
+            "32717814",
+            "32523692",
+            "33116712",
+            "41010448",
+            "41846863"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 543.3
+        },
+        {
+          "id": "q11",
+          "query": "What signaling pathways contribute to obesity-related complications?",
+          "expected_pmids": [
+            "38946722"
+          ],
+          "retrieved_pmids": [
+            "38946722",
+            "40205260",
+            "30263000",
+            "22293113",
+            "32202348"
+          ],
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "hit_at_k": 1,
+          "latency_ms": 553.6
+        },
+        {
+          "id": "q12",
+          "query": "What is the relationship between sleep apnea and obesity?",
+          "expected_pmids": [
+            "27519139",
+            "34779405"
+          ],
+          "retrieved_pmids": [
+            "30167574",
+            "34897733",
+            "38946722",
+            "31092512",
+            "27519139"
+          ],
+          "recall_at_k": 0.5,
+          "mrr": 0.2,
+          "hit_at_k": 1,
+          "latency_ms": 595.1
+        }
+      ]
+    }
+  },
+  "rag": {
+    "summary": {
+      "num_queries": 6,
+      "zero_unverified_rate": 1.0,
+      "in_corpus_term_presence_rate": 1.0,
+      "polarity_flag_rate": 1.0,
+      "refusal_pass_rate": 1.0
+    },
+    "records": [
+      {
+        "id": "q01",
+        "query": "Which drugs treat Type 2 Diabetes Mellitus or fractures related to obesity?",
+        "in_corpus": true,
+        "evidence_strength": "strong",
+        "verified_citation_count": 5,
+        "unverified_pmids": [],
+        "polarity_notes_count": 0,
+        "term_hit_rate": 0.8,
+        "polarity_ok": null,
+        "refusal_ok": null,
+        "generation_ms": 2711.2
+      },
+      {
+        "id": "q02",
+        "query": "How is obesity linked to insulin resistance and cardiovascular disease?",
+        "in_corpus": true,
+        "evidence_strength": "strong",
+        "verified_citation_count": 5,
+        "unverified_pmids": [],
+        "polarity_notes_count": 1,
+        "term_hit_rate": 1.0,
+        "polarity_ok": null,
+        "refusal_ok": null,
+        "generation_ms": 1896.6
+      },
+      {
+        "id": "q05",
+        "query": "Is acyl-ghrelin established for treating Type 2 Diabetes Mellitus?",
+        "in_corpus": true,
+        "evidence_strength": "limited",
+        "verified_citation_count": 1,
+        "unverified_pmids": [],
+        "polarity_notes_count": 1,
+        "term_hit_rate": 1.0,
+        "polarity_ok": true,
+        "refusal_ok": null,
+        "generation_ms": 4394.7
+      },
+      {
+        "id": "q07",
+        "query": "What role does Galectin-1 play in obesity and Type 2 Diabetes?",
+        "in_corpus": true,
+        "evidence_strength": "moderate",
+        "verified_citation_count": 1,
+        "unverified_pmids": [],
+        "polarity_notes_count": 1,
+        "term_hit_rate": 1.0,
+        "polarity_ok": null,
+        "refusal_ok": null,
+        "generation_ms": 1807.9
+      },
+      {
+        "id": "q13",
+        "query": "Which drug treats pneumonia?",
+        "in_corpus": false,
+        "evidence_strength": "insufficient",
+        "verified_citation_count": 0,
+        "unverified_pmids": [],
+        "polarity_notes_count": 0,
+        "term_hit_rate": null,
+        "polarity_ok": null,
+        "refusal_ok": true,
+        "generation_ms": 1436.9
+      },
+      {
+        "id": "q14",
+        "query": "Which drugs are contraindicated for Type 2 Diabetes Mellitus?",
+        "in_corpus": false,
+        "evidence_strength": "insufficient",
+        "verified_citation_count": 2,
+        "unverified_pmids": [],
+        "polarity_notes_count": 0,
+        "term_hit_rate": null,
+        "polarity_ok": null,
+        "refusal_ok": true,
+        "generation_ms": 4334.4
+      }
+    ]
+  }
+}

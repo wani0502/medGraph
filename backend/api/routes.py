@@ -2,8 +2,17 @@ from functools import lru_cache
 
 from fastapi import APIRouter, HTTPException, Query
 
+from backend.agent.memory import (
+    compact_result_for_storage,
+    ensure_chat_exists,
+    save_message,
+)
+from backend.agent.tools import (
+    get_cached_live_entity,
+    get_cached_live_paper,
+    get_cached_live_paper_relations,
+)
 from backend.api.schemas import AskRequest, AskResponse, SearchResponse
-from backend.agent.tools import get_cached_live_paper
 from backend.graph.neo4j_client import neo4j_client
 from backend.rag.generator import GroundedRAGGenerator
 from backend.retrieval.hybrid_retriever import HybridGraphRetriever
@@ -98,8 +107,10 @@ def ask_medgraph(payload: AskRequest):
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"LLM generation failed: {exc}")
 
-    return AskResponse(
+    chat = ensure_chat_exists(payload.chat_id, payload.session_id, payload.query)
+    response_payload = AskResponse(
         **retrieved,
+        chat_id=chat["id"],
         answer=generated["answer"],
         key_findings=generated["key_findings"],
         polarity_or_conflict_notes=generated["polarity_or_conflict_notes"],
@@ -108,6 +119,30 @@ def ask_medgraph(payload: AskRequest):
         unverified_pmids=generated["unverified_pmids"],
         model=generated["model"],
     )
+    try:
+        save_message(
+            payload.session_id,
+            "user",
+            payload.query,
+            meta={"engine": "standard", "mode": payload.mode},
+            chat_id=chat["id"],
+        )
+        save_message(
+            payload.session_id,
+            "assistant",
+            response_payload.answer or "",
+            meta={
+                "engine": "standard",
+                "mode": payload.mode,
+                "citations": [c.get("pmid") for c in response_payload.citations],
+                "evidence_strength": response_payload.evidence_strength,
+                "result": compact_result_for_storage(response_payload.model_dump()),
+            },
+            chat_id=chat["id"],
+        )
+    except Exception:
+        pass
+    return response_payload
 
 
 @router.get("/entity/{entity_id}")
@@ -127,6 +162,9 @@ def get_entity(entity_id: str, limit: int = Query(40, ge=1, le=100)):
             {"id": entity_id},
         )
         if not rows:
+            live_entity = get_cached_live_entity(entity_id, limit=limit)
+            if live_entity is not None:
+                return live_entity
             raise HTTPException(status_code=404, detail="Entity not found")
         entity = rows[0]
         edges = neo4j_client.run_query(
@@ -179,7 +217,11 @@ def get_paper(pmid: str):
         if not rows:
             live_paper = get_cached_live_paper(pmid)
             if live_paper is not None:
-                return {"paper": live_paper, "relations": [], "live_fetched": True}
+                return {
+                    "paper": live_paper,
+                    "relations": get_cached_live_paper_relations(pmid),
+                    "live_fetched": True,
+                }
             raise HTTPException(status_code=404, detail="Paper not found")
         paper = rows[0]
         relations = neo4j_client.run_query(

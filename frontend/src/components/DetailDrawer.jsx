@@ -112,6 +112,11 @@ export default function DetailDrawer({
                   >
                     Open on PubMed ↗
                   </a>
+                  {data?.live_fetched && (
+                    <span className="rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700">
+                      Live PubMed · Session Only
+                    </span>
+                  )}
                   {paper.pmcid && (
                     <span className="rounded-full border border-[var(--mg-border)] bg-[var(--mg-surface-muted)] px-2 py-0.5 text-[10px] mg-mono font-semibold text-[var(--mg-text-muted)]">
                       {paper.pmcid}

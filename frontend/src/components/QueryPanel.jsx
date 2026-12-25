@@ -1,8 +1,15 @@
-const SAMPLE_QUERIES = [
+const STARTER_QUERIES = [
   "Which drugs treat Type 2 Diabetes Mellitus or fractures related to obesity?",
   "How is obesity linked to insulin resistance and cardiovascular disease?",
   "Which drug treats pneumonia?",
   "Which drugs are contraindicated for Type 2 Diabetes Mellitus?",
+];
+
+const FOLLOW_UP_CHIPS = [
+  "What are the main side effects or contraindications?",
+  "Summarize the strongest evidence in plain language",
+  "How does this connect to my saved reports or medications?",
+  "What questions should I ask my doctor about this?",
 ];
 
 const MODES = [
@@ -26,61 +33,77 @@ export default function QueryPanel({
   topK,
   setTopK,
   loading,
+  hasTurns = false,
   onSubmit,
+  onNewChat,
 }) {
-  function submitCurrent() {
-    const trimmed = query.trim();
+  function sendPrompt(text) {
+    const trimmed = text.trim();
     if (trimmed.length >= 3 && !loading) {
+      setQuery("");
       onSubmit(trimmed);
     }
   }
 
   function handleFormSubmit(event) {
     event.preventDefault();
-    submitCurrent();
+    sendPrompt(query);
   }
 
   function handleKeyDown(event) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      submitCurrent();
+      sendPrompt(query);
     }
   }
 
-  function handleSampleClick(sample) {
-    setQuery(sample);
-    onSubmit(sample);
-  }
+  const chips = hasTurns ? FOLLOW_UP_CHIPS : STARTER_QUERIES;
 
   return (
-    <section className="mg-card p-5 space-y-4">
+    <section className={`mg-card p-4 sm:p-5 space-y-3 ${hasTurns ? "mg-composer-sticky" : ""}`}>
       <form onSubmit={handleFormSubmit} className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label
             htmlFor="medgraph-query"
             className="text-sm font-semibold text-[var(--mg-text)]"
           >
-            Ask a biomedical question
+            {hasTurns ? "Ask a follow-up question" : "Ask a biomedical question"}
           </label>
-          <span className="mg-mono text-[11px] text-[var(--mg-text-muted)]">
-            {query.length}/500
-          </span>
+          <div className="flex items-center gap-2.5">
+            {hasTurns && (
+              <button
+                type="button"
+                onClick={onNewChat}
+                disabled={loading}
+                className="mg-btn-ghost py-1 px-2.5 text-xs"
+              >
+                New Chat
+              </button>
+            )}
+            <span className="mg-mono text-[11px] text-[var(--mg-text-muted)]">
+              {query.length}/500
+            </span>
+          </div>
         </div>
 
         <textarea
           id="medgraph-query"
-          rows={3}
+          rows={hasTurns ? 2 : 3}
           maxLength={500}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="e.g., Which drug treats pneumonia? or Which drugs treat Type 2 Diabetes Mellitus?"
+          placeholder={
+            hasTurns
+              ? "Ask a follow-up, compare another drug, or enter a new disease..."
+              : "e.g., Which drug treats pneumonia? or Which drugs treat Type 2 Diabetes Mellitus?"
+          }
           className="mg-textarea"
           disabled={loading}
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--mg-border)] bg-[var(--mg-surface-muted)] p-1">
               {ENGINES.map((item) => (
                 <button
@@ -137,21 +160,25 @@ export default function QueryPanel({
               ? engine === "agent"
                 ? "Planning & verifying..."
                 : "Retrieving & grounding..."
-              : engine === "agent"
-                ? "Run Agent"
-                : "Ask MedGraph"}
+              : hasTurns
+                ? "Send Follow-Up"
+                : engine === "agent"
+                  ? "Run Agent"
+                  : "Ask MedGraph"}
           </button>
         </div>
       </form>
 
       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--mg-border)]">
-        <span className="text-xs font-semibold text-[var(--mg-text-muted)]">Try:</span>
-        {SAMPLE_QUERIES.map((sample) => (
+        <span className="text-xs font-semibold text-[var(--mg-text-muted)]">
+          {hasTurns ? "Follow up:" : "Try:"}
+        </span>
+        {chips.map((sample) => (
           <button
             key={sample}
             type="button"
             disabled={loading}
-            onClick={() => handleSampleClick(sample)}
+            onClick={() => sendPrompt(sample)}
             className="mg-sample-chip text-left"
           >
             {sample}
