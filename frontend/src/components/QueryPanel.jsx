@@ -1,7 +1,8 @@
 const SAMPLE_QUERIES = [
   "Which drugs treat Type 2 Diabetes Mellitus or fractures related to obesity?",
   "How is obesity linked to insulin resistance and cardiovascular disease?",
-  "What role does gut microbiota or short sleep duration play in metabolic risk?",
+  "Which drug treats pneumonia?",
+  "Which drugs are contraindicated for Type 2 Diabetes Mellitus?",
 ];
 
 const MODES = [
@@ -10,29 +11,39 @@ const MODES = [
   { id: "bm25", label: "BM25" },
 ];
 
+const ENGINES = [
+  { id: "standard", label: "GraphRAG" },
+  { id: "agent", label: "Agent + Live PubMed" },
+];
+
 export default function QueryPanel({
   query,
   setQuery,
   mode,
   setMode,
+  engine,
+  setEngine,
   topK,
   setTopK,
   loading,
   onSubmit,
 }) {
+  function submitCurrent() {
+    const trimmed = query.trim();
+    if (trimmed.length >= 3 && !loading) {
+      onSubmit(trimmed);
+    }
+  }
+
   function handleFormSubmit(event) {
     event.preventDefault();
-    if (query.trim().length >= 3 && !loading) {
-      onSubmit(query.trim());
-    }
+    submitCurrent();
   }
 
   function handleKeyDown(event) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (query.trim().length >= 3 && !loading) {
-        onSubmit(query.trim());
-      }
+      submitCurrent();
     }
   }
 
@@ -44,25 +55,46 @@ export default function QueryPanel({
   return (
     <section className="mg-card p-5 space-y-4">
       <form onSubmit={handleFormSubmit} className="space-y-3">
-        <label
-          htmlFor="medgraph-query"
-          className="block text-sm font-semibold text-[var(--mg-text)]"
-        >
-          Ask a biomedical question
-        </label>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label
+            htmlFor="medgraph-query"
+            className="text-sm font-semibold text-[var(--mg-text)]"
+          >
+            Ask a biomedical question
+          </label>
+          <span className="mg-mono text-[11px] text-[var(--mg-text-muted)]">
+            {query.length}/500
+          </span>
+        </div>
+
         <textarea
           id="medgraph-query"
           rows={3}
+          maxLength={500}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="e.g., Which drugs treat Type 2 Diabetes Mellitus or obesity-related fractures?"
+          placeholder="e.g., Which drug treats pneumonia? or Which drugs treat Type 2 Diabetes Mellitus?"
           className="mg-textarea"
           disabled={loading}
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--mg-border)] bg-[var(--mg-surface-muted)] p-1">
+              {ENGINES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-active={engine === item.id}
+                  onClick={() => setEngine(item.id)}
+                  className="mg-mode-pill"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
             <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--mg-border)] bg-[var(--mg-surface-muted)] p-1">
               {MODES.map((item) => (
                 <button
@@ -101,12 +133,18 @@ export default function QueryPanel({
             {loading && (
               <span className="inline-block h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" />
             )}
-            {loading ? "Retrieving & grounding..." : "Ask MedGraph"}
+            {loading
+              ? engine === "agent"
+                ? "Planning & verifying..."
+                : "Retrieving & grounding..."
+              : engine === "agent"
+                ? "Run Agent"
+                : "Ask MedGraph"}
           </button>
         </div>
       </form>
 
-      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--mg-border)]">
+      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--mg-border)]">
         <span className="text-xs font-semibold text-[var(--mg-text-muted)]">Try:</span>
         {SAMPLE_QUERIES.map((sample) => (
           <button

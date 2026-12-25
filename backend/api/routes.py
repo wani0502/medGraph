@@ -1,0 +1,286 @@
+from functools import lru_cache
+
+from fastapi import APIRouter, HTTPException, Query
+
+from backend.api.schemas import AskRequest, AskResponse, SearchResponse
+from backend.agent.tools import get_cached_live_paper
+from backend.graph.neo4j_client import neo4j_client
+from backend.rag.generator import GroundedRAGGenerator
+from backend.retrieval.hybrid_retriever import HybridGraphRetriever
+
+router = APIRouter(prefix="/api", tags=["medgraph"])
+
+
+@lru_cache(maxsize=1)
+def get_retriever() -> HybridGraphRetriever:
+    return HybridGraphRetriever()
+
+
+@lru_cache(maxsize=1)
+def get_generator() -> GroundedRAGGenerator:
+    return GroundedRAGGenerator()
+
+
+@router.get("/stats")
+def get_stats():
+    try:
+        papers = neo4j_client.run_query("MATCH (p:Paper) RETURN count(p) AS count")[0]["count"]
+        entities = neo4j_client.run_query("MATCH (e:Entity) RETURN count(e) AS count")[0]["count"]
+        rel_rows = neo4j_client.run_query(
+            """
+            MATCH (:Entity)-[r]->(:Entity)
+            WHERE type(r) <> 'MENTIONS'
+            RETURN type(r) AS relation, count(r) AS count
+            ORDER BY count DESC
+            """
+        )
+        type_rows = neo4j_client.run_query(
+            """
+            MATCH (e:Entity)
+            RETURN e.type AS type, count(e) AS count
+            ORDER BY count DESC
+            """
+        )
+        return {
+            "papers": papers,
+            "entities": entities,
+            "relations": {row["relation"]: row["count"] for row in rel_rows},
+            "total_relations": sum(row["count"] for row in rel_rows),
+            "entity_types": {row["type"]: row["count"] for row in type_rows},
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.get("/search", response_model=SearchResponse)
+def search_graph(
+    q: str = Query(..., min_length=2, max_length=500),
+    mode: str = Query("hybrid", pattern="^(hybrid|vector|bm25)$"),
+    top_k_papers: int = Query(8, ge=1, le=20),
+    top_k_entities: int = Query(6, ge=1, le=12),
+    edge_limit: int = Query(25, ge=5, le=60),
+    path_limit: int = Query(8, ge=1, le=20),
+):
+    try:
+        retriever = get_retriever()
+        return retriever.retrieve(
+            query=q,
+            top_k_papers=top_k_papers,
+            top_k_entities=top_k_entities,
+            edge_limit=edge_limit,
+            path_limit=path_limit,
+            mode=mode,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Retrieval failed: {exc}")
+
+
+@router.post("/ask", response_model=AskResponse)
+def ask_medgraph(payload: AskRequest):
+    try:
+        retriever = get_retriever()
+        retrieved = retriever.retrieve(
+            query=payload.query,
+            top_k_papers=payload.top_k_papers,
+            top_k_entities=payload.top_k_entities,
+            edge_limit=payload.edge_limit,
+            path_limit=payload.path_limit,
+            mode=payload.mode,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Retrieval failed: {exc}")
+
+    if not payload.generate_answer:
+        return AskResponse(**retrieved)
+
+    try:
+        generated = get_generator().generate(retrieved)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"LLM generation failed: {exc}")
+
+    return AskResponse(
+        **retrieved,
+        answer=generated["answer"],
+        key_findings=generated["key_findings"],
+        polarity_or_conflict_notes=generated["polarity_or_conflict_notes"],
+        evidence_strength=generated["evidence_strength"],
+        citations=generated["citations"],
+        unverified_pmids=generated["unverified_pmids"],
+        model=generated["model"],
+    )
+
+
+@router.get("/entity/{entity_id}")
+def get_entity(entity_id: str, limit: int = Query(40, ge=1, le=100)):
+    try:
+        rows = neo4j_client.run_query(
+            """
+            MATCH (e:Entity {id: $id})
+            RETURN e.id AS id,
+                   e.name AS name,
+                   e.type AS type,
+                   e.all_types AS all_types,
+                   e.aliases AS aliases,
+                   e.mention_count AS mention_count,
+                   e.paper_count AS paper_count
+            """,
+            {"id": entity_id},
+        )
+        if not rows:
+            raise HTTPException(status_code=404, detail="Entity not found")
+        entity = rows[0]
+        edges = neo4j_client.run_query(
+            """
+            MATCH (e:Entity {id: $id})-[r]-(other:Entity)
+            WHERE type(r) <> 'MENTIONS'
+            RETURN r.evidence_id AS id,
+                   startNode(r).id AS source_id,
+                   startNode(r).name AS source_name,
+                   startNode(r).type AS source_type,
+                   type(r) AS relation,
+                   endNode(r).id AS target_id,
+                   endNode(r).name AS target_name,
+                   endNode(r).type AS target_type,
+                   r.pmid AS pmid,
+                   r.polarity AS polarity,
+                   r.confidence AS confidence,
+                   r.evidence_sentence AS evidence_sentence
+            ORDER BY coalesce(r.confidence, 0.0) DESC
+            LIMIT $limit
+            """,
+            {"id": entity_id, "limit": limit},
+        )
+        return {"entity": entity, "edges": edges}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.get("/paper/{pmid}")
+def get_paper(pmid: str):
+    try:
+        rows = neo4j_client.run_query(
+            """
+            MATCH (p:Paper {pmid: $pmid})
+            RETURN p.pmid AS pmid,
+                   p.pmcid AS pmcid,
+                   p.doi AS doi,
+                   p.title AS title,
+                   p.abstract AS abstract,
+                   p.authors AS authors,
+                   p.publication_date AS publication_date,
+                   p.journal AS journal,
+                   p.publication_types AS publication_types,
+                   p.source_url AS source_url
+            """,
+            {"pmid": pmid},
+        )
+        if not rows:
+            live_paper = get_cached_live_paper(pmid)
+            if live_paper is not None:
+                return {"paper": live_paper, "relations": [], "live_fetched": True}
+            raise HTTPException(status_code=404, detail="Paper not found")
+        paper = rows[0]
+        relations = neo4j_client.run_query(
+            """
+            MATCH (s:Entity)-[r]->(o:Entity)
+            WHERE type(r) <> 'MENTIONS' AND r.pmid = $pmid
+            RETURN r.evidence_id AS id,
+                   s.id AS source_id,
+                   s.name AS source_name,
+                   s.type AS source_type,
+                   type(r) AS relation,
+                   o.id AS target_id,
+                   o.name AS target_name,
+                   o.type AS target_type,
+                   r.polarity AS polarity,
+                   r.confidence AS confidence,
+                   r.evidence_sentence AS evidence_sentence
+            ORDER BY coalesce(r.confidence, 0.0) DESC
+            """,
+            {"pmid": pmid},
+        )
+        return {"paper": paper, "relations": relations}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.get("/graph")
+def get_graph_slice(
+    entity_type: str | None = Query(None),
+    relation: str | None = Query(None),
+    limit: int = Query(80, ge=1, le=500),
+):
+    try:
+        filters = ["type(r) <> 'MENTIONS'"]
+        params: dict = {"limit": limit}
+        if entity_type and entity_type.lower() != "all":
+            filters.append("(s.type = $entity_type OR o.type = $entity_type)")
+            params["entity_type"] = entity_type.upper()
+        if relation and relation.lower() != "all":
+            filters.append("type(r) = $relation")
+            params["relation"] = relation.upper()
+
+        where_clause = " AND ".join(filters)
+        rows = neo4j_client.run_query(
+            f"""
+            MATCH (s:Entity)-[r]->(o:Entity)
+            WHERE {where_clause}
+            RETURN r.evidence_id AS id,
+                   s.id AS source_id,
+                   s.name AS source_name,
+                   s.type AS source_type,
+                   s.mention_count AS source_mentions,
+                   type(r) AS relation,
+                   o.id AS target_id,
+                   o.name AS target_name,
+                   o.type AS target_type,
+                   o.mention_count AS target_mentions,
+                   r.pmid AS pmid,
+                   r.polarity AS polarity,
+                   r.confidence AS confidence,
+                   r.evidence_sentence AS evidence_sentence
+            ORDER BY (coalesce(s.mention_count, 0) + coalesce(o.mention_count, 0)) DESC
+            LIMIT $limit
+            """,
+            params,
+        )
+        nodes = {}
+        edges = []
+        for row in rows:
+            nodes.setdefault(
+                row["source_id"],
+                {
+                    "id": row["source_id"],
+                    "name": row["source_name"],
+                    "type": row["source_type"],
+                    "mention_count": row["source_mentions"],
+                },
+            )
+            nodes.setdefault(
+                row["target_id"],
+                {
+                    "id": row["target_id"],
+                    "name": row["target_name"],
+                    "type": row["target_type"],
+                    "mention_count": row["target_mentions"],
+                },
+            )
+            edges.append(
+                {
+                    "id": row["id"],
+                    "source": row["source_id"],
+                    "target": row["target_id"],
+                    "relation": row["relation"],
+                    "pmid": row["pmid"],
+                    "polarity": row["polarity"],
+                    "confidence": row["confidence"],
+                    "evidence_sentence": row["evidence_sentence"],
+                }
+            )
+        return {"nodes": list(nodes.values()), "edges": edges}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))

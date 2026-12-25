@@ -81,3 +81,22 @@ export function getGraphSlice({ entity_type, relation, limit = 80 } = {}) {
   if (relation) params.set("relation", relation);
   return request(`/api/graph?${params.toString()}`);
 }
+
+export function askAgent({
+  query,
+  mode = "hybrid",
+  top_k_papers = 6,
+  max_steps = 4,
+  allow_live_pubmed = true,
+}) {
+  return request("/api/agent/ask", {
+    method: "POST",
+    body: JSON.stringify({
+      query,
+      mode,
+      top_k_papers,
+      max_steps,
+      allow_live_pubmed,
+    }),
+  });
+}
