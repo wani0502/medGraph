@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import sqlite3
 import threading
@@ -6,11 +7,13 @@ import uuid
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from backend.agent.provenance import annotate_edge_conflicts
 
-DB_PATH = Path(__file__).resolve().parents[2] / "data" / "agent_memory.db"
+from backend.agent.provenance import annotate_edge_conflicts
+from backend.auth.security import decrypt_text, encrypt_text
+
+_DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "agent_memory.db"
 _LOCK = threading.Lock()
-_INITIALIZED = False
+_INITIALIZED_PATH: str | None = None
 
 _LIVE_EDGES_DDL = """
 CREATE TABLE IF NOT EXISTS live_edges (
@@ -35,6 +38,13 @@ CREATE TABLE IF NOT EXISTS live_edges (
 """
 
 
+def _get_db_path() -> Path:
+    raw = os.getenv("MEDGRAPH_DB_PATH", "").strip()
+    if raw:
+        return Path(raw)
+    return _DEFAULT_DB_PATH
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -52,9 +62,20 @@ def _make_chat_title(text: str | None, fallback: str = "New chat") -> str:
     return cleaned[:49].rstrip(" ,.;:-") + "..."
 
 
+def _encrypt_json_list(items: list | None) -> str:
+    return encrypt_text(json.dumps(items or []))
+
+
+def _decrypt_json_list(raw: str | None) -> list:
+    if not raw:
+        return []
+    return json.loads(decrypt_text(raw) or "[]")
+
+
 def _connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+    db_path = _get_db_path()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -115,7 +136,7 @@ def _backfill_live_data_from_messages(conn: sqlite3.Connection) -> None:
 
     for row in rows:
         try:
-            meta = json.loads(row["meta_json"] or "{}")
+            meta = json.loads(decrypt_text(row["meta_json"]) or "{}")
         except Exception:
             continue
         result = meta.get("result")
@@ -262,9 +283,10 @@ def _backfill_live_data_from_messages(conn: sqlite3.Connection) -> None:
 
 
 def init_memory_db() -> None:
-    global _INITIALIZED
+    global _INITIALIZED_PATH
+    current_path = str(_get_db_path().resolve())
     with _LOCK:
-        if _INITIALIZED:
+        if _INITIALIZED_PATH == current_path:
             return
         with closing(_connect()) as conn, conn:
             conn.execute(
@@ -468,10 +490,11 @@ def init_memory_db() -> None:
                     """,
                     (sid, cid),
                 ).fetchone()
-                title = _make_chat_title(
-                    first_user["content"] if first_user else None,
-                    fallback="Previous chat",
-                )
+                try:
+                    first_content = decrypt_text(first_user["content"]) if first_user else None
+                except Exception:
+                    first_content = None
+                title = _make_chat_title(first_content, fallback="Previous chat")
                 new_cid = cid
                 if cid == "default":
                     new_cid = f"legacy-{uuid.uuid4().hex[:8]}"
@@ -488,7 +511,7 @@ def init_memory_db() -> None:
                 )
 
             _backfill_live_data_from_messages(conn)
-        _INITIALIZED = True
+        _INITIALIZED_PATH = current_path
 
 
 def upsert_live_papers(papers: list[dict]) -> None:
@@ -795,7 +818,6 @@ def get_live_paper_relations(pmid: str) -> list[dict]:
     )
 
 
-
 def create_chat(session_id: str = "default", title: str = "New chat") -> dict:
     init_memory_db()
     sid = session_id or "default"
@@ -833,8 +855,8 @@ def ensure_chat_exists(
     suggested_title = _make_chat_title(title_source, fallback="New chat")
     with _LOCK, closing(_connect()) as conn, conn:
         row = conn.execute(
-            "SELECT * FROM chats WHERE id = ? AND session_id = ?",
-            (cid, sid),
+            "SELECT * FROM chats WHERE id = ?",
+            (cid,),
         ).fetchone()
         if row is None:
             conn.execute(
@@ -851,6 +873,8 @@ def ensure_chat_exists(
                 "created_at": now,
                 "updated_at": now,
             }
+        if row["session_id"] != sid:
+            raise LookupError("Chat not found")
         title = row["title"]
         if title == "New chat" and suggested_title != "New chat":
             title = suggested_title
@@ -897,7 +921,7 @@ def list_chats(session_id: str = "default", limit: int = 60) -> list[dict]:
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "message_count": int(row["message_count"] or 0),
-            "preview": re.sub(r"\s+", " ", (row["preview"] or ""))[:90],
+            "preview": re.sub(r"\s+", " ", decrypt_text(row["preview"] or ""))[:90],
         }
         for row in rows
     ]
@@ -960,12 +984,14 @@ def save_message(
         return
     sid = session_id or "default"
     now = _utc_now()
-    cid = (chat_id or "").strip() or "default"
+    cid = (chat_id or "").strip() or uuid.uuid4().hex[:12]
     with _LOCK, closing(_connect()) as conn, conn:
         row = conn.execute(
-            "SELECT title FROM chats WHERE id = ? AND session_id = ?",
-            (cid, sid),
+            "SELECT session_id, title FROM chats WHERE id = ?",
+            (cid,),
         ).fetchone()
+        if row is not None and row["session_id"] != sid:
+            raise LookupError("Chat not found")
         if row is None:
             initial_title = _make_chat_title(clean if role == "user" else None)
             conn.execute(
@@ -996,8 +1022,8 @@ def save_message(
                 sid,
                 cid,
                 role,
-                clean[:4000],
-                json.dumps(meta or {}),
+                encrypt_text(clean[:4000]),
+                encrypt_text(json.dumps(meta or {})),
                 now,
             ),
         )
@@ -1025,8 +1051,8 @@ def get_chat_messages(
             "id": row["id"],
             "chat_id": row["chat_id"],
             "role": row["role"],
-            "content": row["content"],
-            "meta": json.loads(row["meta_json"] or "{}"),
+            "content": decrypt_text(row["content"]),
+            "meta": json.loads(decrypt_text(row["meta_json"]) or "{}"),
             "created_at": row["created_at"],
         }
         for row in reversed(rows)
@@ -1057,8 +1083,8 @@ def get_recent_messages(
             "id": row["id"],
             "chat_id": row["chat_id"],
             "role": row["role"],
-            "content": row["content"],
-            "meta": json.loads(row["meta_json"] or "{}"),
+            "content": decrypt_text(row["content"]),
+            "meta": json.loads(decrypt_text(row["meta_json"]) or "{}"),
             "created_at": row["created_at"],
         }
         for row in reversed(rows)
@@ -1093,7 +1119,7 @@ def save_profile_facts(
             (sid,),
         ).fetchall()
         existing_keys = {
-            (row["category"].lower(), row["fact"].strip().lower()): row["id"]
+            (row["category"].lower(), decrypt_text(row["fact"]).strip().lower()): row["id"]
             for row in existing_rows
         }
         for item in facts:
@@ -1105,10 +1131,15 @@ def save_profile_facts(
                 continue
             fact_text = fact_text[:280]
             key = (cat, fact_text.lower())
+            encrypted_fact = encrypt_text(fact_text)
             if key in existing_keys:
                 conn.execute(
-                    "UPDATE user_profile_facts SET updated_at = ?, source = ? WHERE id = ?",
-                    (now, source, existing_keys[key]),
+                    """
+                    UPDATE user_profile_facts
+                    SET fact = ?, updated_at = ?, source = ?
+                    WHERE id = ? AND session_id = ?
+                    """,
+                    (encrypted_fact, now, source, existing_keys[key], sid),
                 )
             else:
                 cur = conn.execute(
@@ -1116,7 +1147,7 @@ def save_profile_facts(
                     INSERT INTO user_profile_facts (session_id, category, fact, source, created_at, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?)
                     """,
-                    (sid, cat, fact_text, source, now, now),
+                    (sid, cat, encrypted_fact, source, now, now),
                 )
                 existing_keys[key] = cur.lastrowid
                 saved.append(
@@ -1144,7 +1175,17 @@ def list_profile_facts(session_id: str = "default") -> list[dict]:
             """,
             (session_id or "default",),
         ).fetchall()
-    return [dict(row) for row in rows]
+    return [
+        {
+            "id": row["id"],
+            "category": row["category"],
+            "fact": decrypt_text(row["fact"]),
+            "source": row["source"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+        for row in rows
+    ]
 
 
 def delete_profile_fact(fact_id: int, session_id: str = "default") -> bool:
@@ -1177,12 +1218,12 @@ def save_health_report(session_id: str, record: dict) -> dict:
                 record["mime_type"],
                 record["report_type"],
                 record.get("report_date"),
-                record["summary"],
-                json.dumps(record.get("findings", [])),
-                json.dumps(record.get("medications", [])),
-                json.dumps(record.get("abnormal_flags", [])),
-                json.dumps(record.get("urgent_signs", [])),
-                json.dumps(record.get("questions_for_doctor", [])),
+                encrypt_text(record["summary"]),
+                _encrypt_json_list(record.get("findings", [])),
+                _encrypt_json_list(record.get("medications", [])),
+                _encrypt_json_list(record.get("abnormal_flags", [])),
+                _encrypt_json_list(record.get("urgent_signs", [])),
+                _encrypt_json_list(record.get("questions_for_doctor", [])),
                 now,
             ),
         )
@@ -1209,12 +1250,12 @@ def list_health_reports(session_id: str = "default", limit: int = 20) -> list[di
             "mime_type": row["mime_type"],
             "report_type": row["report_type"],
             "report_date": row["report_date"],
-            "summary": row["summary"],
-            "findings": json.loads(row["findings_json"] or "[]"),
-            "medications": json.loads(row["medications_json"] or "[]"),
-            "abnormal_flags": json.loads(row["abnormal_flags_json"] or "[]"),
-            "urgent_signs": json.loads(row["urgent_signs_json"] or "[]"),
-            "questions_for_doctor": json.loads(row["questions_json"] or "[]"),
+            "summary": decrypt_text(row["summary"]),
+            "findings": _decrypt_json_list(row["findings_json"]),
+            "medications": _decrypt_json_list(row["medications_json"]),
+            "abnormal_flags": _decrypt_json_list(row["abnormal_flags_json"]),
+            "urgent_signs": _decrypt_json_list(row["urgent_signs_json"]),
+            "questions_for_doctor": _decrypt_json_list(row["questions_json"]),
             "created_at": row["created_at"],
         }
         for row in rows
@@ -1239,19 +1280,20 @@ def log_checkup(
     init_memory_db()
     sid = session_id or "default"
     now = _utc_now()
+    clean_note = note[:400]
     with _LOCK, closing(_connect()) as conn, conn:
         cur = conn.execute(
             """
             INSERT INTO checkup_log (session_id, checkup_type, note, created_at)
             VALUES (?, ?, ?, ?)
             """,
-            (sid, checkup_type[:60], note[:400], now),
+            (sid, checkup_type[:60], encrypt_text(clean_note), now),
         )
         cid = cur.lastrowid
     return {
         "id": cid,
         "checkup_type": checkup_type[:60],
-        "note": note[:400],
+        "note": clean_note,
         "created_at": now,
     }
 
@@ -1269,7 +1311,15 @@ def list_checkup_logs(session_id: str = "default", limit: int = 10) -> list[dict
             """,
             (session_id or "default", int(limit)),
         ).fetchall()
-    return [dict(row) for row in rows]
+    return [
+        {
+            "id": row["id"],
+            "checkup_type": row["checkup_type"],
+            "note": decrypt_text(row["note"]),
+            "created_at": row["created_at"],
+        }
+        for row in rows
+    ]
 
 
 def compact_result_for_storage(result: dict) -> dict:
@@ -1387,3 +1437,284 @@ def build_memory_context(
         sections.append("RECENT CONVERSATION:\n" + "\n".join(msg_lines))
 
     return "\n\n".join(sections)
+
+_ALLOWED_FACT_CATEGORIES = {
+    "condition",
+    "medication",
+    "allergy",
+    "symptom",
+    "lab_flag",
+    "vital",
+    "lifestyle",
+    "goal",
+    "history",
+}
+
+
+def _format_health_report_row(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "filename": row["filename"],
+        "mime_type": row["mime_type"],
+        "report_type": row["report_type"],
+        "report_date": row["report_date"],
+        "summary": decrypt_text(row["summary"]),
+        "findings": _decrypt_json_list(row["findings_json"]),
+        "medications": _decrypt_json_list(row["medications_json"]),
+        "abnormal_flags": _decrypt_json_list(row["abnormal_flags_json"]),
+        "urgent_signs": _decrypt_json_list(row["urgent_signs_json"]),
+        "questions_for_doctor": _decrypt_json_list(row["questions_json"]),
+        "created_at": row["created_at"],
+    }
+
+
+def get_profile_fact(fact_id: int, session_id: str = "default") -> dict | None:
+    init_memory_db()
+    with _LOCK, closing(_connect()) as conn:
+        row = conn.execute(
+            """
+            SELECT id, category, fact, source, created_at, updated_at
+            FROM user_profile_facts
+            WHERE id = ? AND session_id = ?
+            """,
+            (int(fact_id), session_id or "default"),
+        ).fetchone()
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "category": row["category"],
+        "fact": decrypt_text(row["fact"]),
+        "source": row["source"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def update_profile_fact(
+    fact_id: int,
+    session_id: str = "default",
+    category: str | None = None,
+    fact: str | None = None,
+) -> dict | None:
+    init_memory_db()
+    sid = session_id or "default"
+    with _LOCK, closing(_connect()) as conn, conn:
+        row = conn.execute(
+            """
+            SELECT id, category, fact, source, created_at, updated_at
+            FROM user_profile_facts
+            WHERE id = ? AND session_id = ?
+            """,
+            (int(fact_id), sid),
+        ).fetchone()
+        if row is None:
+            return None
+
+        next_category = row["category"]
+        if category is not None:
+            cleaned_cat = str(category).strip().lower()
+            if cleaned_cat not in _ALLOWED_FACT_CATEGORIES:
+                raise ValueError("Invalid fact category.")
+            next_category = cleaned_cat
+
+        next_encrypted_fact = row["fact"]
+        if fact is not None:
+            cleaned_fact = str(fact).strip()
+            if len(cleaned_fact) < 3:
+                raise ValueError("Fact must be at least 3 characters.")
+            next_encrypted_fact = encrypt_text(cleaned_fact[:280])
+
+        now = _utc_now()
+        conn.execute(
+            """
+            UPDATE user_profile_facts
+            SET category = ?, fact = ?, updated_at = ?
+            WHERE id = ? AND session_id = ?
+            """,
+            (next_category, next_encrypted_fact, now, int(fact_id), sid),
+        )
+        updated = conn.execute(
+            """
+            SELECT id, category, fact, source, created_at, updated_at
+            FROM user_profile_facts
+            WHERE id = ? AND session_id = ?
+            """,
+            (int(fact_id), sid),
+        ).fetchone()
+    return {
+        "id": updated["id"],
+        "category": updated["category"],
+        "fact": decrypt_text(updated["fact"]),
+        "source": updated["source"],
+        "created_at": updated["created_at"],
+        "updated_at": updated["updated_at"],
+    }
+
+
+def get_health_report(report_id: int, session_id: str = "default") -> dict | None:
+    init_memory_db()
+    with _LOCK, closing(_connect()) as conn:
+        row = conn.execute(
+            "SELECT * FROM health_reports WHERE id = ? AND session_id = ?",
+            (int(report_id), session_id or "default"),
+        ).fetchone()
+    return _format_health_report_row(row) if row is not None else None
+
+
+def update_health_report(
+    report_id: int,
+    session_id: str = "default",
+    updates: dict | None = None,
+) -> dict | None:
+    init_memory_db()
+    sid = session_id or "default"
+    data = updates or {}
+    set_clauses: list[str] = []
+    params: list = []
+
+    if "report_type" in data and data["report_type"] is not None:
+        clean_type = str(data["report_type"]).strip()
+        if not clean_type:
+            raise ValueError("report_type cannot be empty.")
+        set_clauses.append("report_type = ?")
+        params.append(clean_type[:80])
+
+    if "report_date" in data:
+        raw_date = data["report_date"]
+        clean_date = (
+            str(raw_date).strip()[:40]
+            if raw_date is not None and str(raw_date).strip()
+            else None
+        )
+        set_clauses.append("report_date = ?")
+        params.append(clean_date)
+
+    if "summary" in data and data["summary"] is not None:
+        clean_summary = str(data["summary"]).strip()
+        if not clean_summary:
+            raise ValueError("summary cannot be empty.")
+        set_clauses.append("summary = ?")
+        params.append(encrypt_text(clean_summary[:4000]))
+
+    list_column_map = {
+        "findings": "findings_json",
+        "medications": "medications_json",
+        "abnormal_flags": "abnormal_flags_json",
+        "urgent_signs": "urgent_signs_json",
+        "questions_for_doctor": "questions_json",
+    }
+    for field_name, col_name in list_column_map.items():
+        if field_name in data and data[field_name] is not None:
+            if not isinstance(data[field_name], list):
+                raise ValueError(f"{field_name} must be a list.")
+            set_clauses.append(f"{col_name} = ?")
+            params.append(_encrypt_json_list(data[field_name]))
+
+    with _LOCK, closing(_connect()) as conn, conn:
+        existing = conn.execute(
+            "SELECT id FROM health_reports WHERE id = ? AND session_id = ?",
+            (int(report_id), sid),
+        ).fetchone()
+        if existing is None:
+            return None
+        if set_clauses:
+            params.extend([int(report_id), sid])
+            conn.execute(
+                f"UPDATE health_reports SET {', '.join(set_clauses)} WHERE id = ? AND session_id = ?",
+                params,
+            )
+        row = conn.execute(
+            "SELECT * FROM health_reports WHERE id = ? AND session_id = ?",
+            (int(report_id), sid),
+        ).fetchone()
+    return _format_health_report_row(row)
+
+
+def get_checkup_log(checkup_id: int, session_id: str = "default") -> dict | None:
+    init_memory_db()
+    with _LOCK, closing(_connect()) as conn:
+        row = conn.execute(
+            """
+            SELECT id, checkup_type, note, created_at
+            FROM checkup_log
+            WHERE id = ? AND session_id = ?
+            """,
+            (int(checkup_id), session_id or "default"),
+        ).fetchone()
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "checkup_type": row["checkup_type"],
+        "note": decrypt_text(row["note"]),
+        "created_at": row["created_at"],
+    }
+
+
+def update_checkup_log(
+    checkup_id: int,
+    session_id: str = "default",
+    checkup_type: str | None = None,
+    note: str | None = None,
+) -> dict | None:
+    init_memory_db()
+    sid = session_id or "default"
+    with _LOCK, closing(_connect()) as conn, conn:
+        row = conn.execute(
+            """
+            SELECT id, checkup_type, note, created_at
+            FROM checkup_log
+            WHERE id = ? AND session_id = ?
+            """,
+            (int(checkup_id), sid),
+        ).fetchone()
+        if row is None:
+            return None
+
+        next_type = row["checkup_type"]
+        if checkup_type is not None:
+            clean_type = str(checkup_type).strip()
+            if not clean_type:
+                raise ValueError("checkup_type cannot be empty.")
+            next_type = clean_type[:60]
+
+        next_encrypted_note = row["note"]
+        if note is not None:
+            clean_note = str(note).strip()
+            if not clean_note:
+                raise ValueError("note cannot be empty.")
+            next_encrypted_note = encrypt_text(clean_note[:400])
+
+        conn.execute(
+            """
+            UPDATE checkup_log
+            SET checkup_type = ?, note = ?
+            WHERE id = ? AND session_id = ?
+            """,
+            (next_type, next_encrypted_note, int(checkup_id), sid),
+        )
+        updated = conn.execute(
+            """
+            SELECT id, checkup_type, note, created_at
+            FROM checkup_log
+            WHERE id = ? AND session_id = ?
+            """,
+            (int(checkup_id), sid),
+        ).fetchone()
+    return {
+        "id": updated["id"],
+        "checkup_type": updated["checkup_type"],
+        "note": decrypt_text(updated["note"]),
+        "created_at": updated["created_at"],
+    }
+
+
+def delete_checkup_log(checkup_id: int, session_id: str = "default") -> bool:
+    init_memory_db()
+    with _LOCK, closing(_connect()) as conn, conn:
+        cur = conn.execute(
+            "DELETE FROM checkup_log WHERE id = ? AND session_id = ?",
+            (int(checkup_id), session_id or "default"),
+        )
+        return cur.rowcount > 0

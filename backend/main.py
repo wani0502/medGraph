@@ -7,6 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.routes import router as api_router
 from backend.agent.routes import router as agent_router
+from backend.auth.routes import router as auth_router
+from backend.auth.store import init_auth_db
 from backend.graph.neo4j_client import neo4j_client
 
 load_dotenv()
@@ -14,6 +16,7 @@ load_dotenv()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    init_auth_db()
     if neo4j_client.verify_connection():
         print("Connected to Neo4j AuraDB successfully.")
     else:
@@ -39,10 +42,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
+app.include_router(auth_router)
 app.include_router(api_router)
 app.include_router(agent_router)
 

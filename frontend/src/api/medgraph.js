@@ -2,6 +2,18 @@ export const API_BASE = (
   import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
 
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = typeof handler === "function" ? handler : null;
+}
+
+function buildError(message, status) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
 async function request(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (
@@ -14,6 +26,7 @@ async function request(path, options = {}) {
 
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
+    credentials: "include",
     headers,
   });
 
@@ -30,7 +43,10 @@ async function request(path, options = {}) {
     } catch {
       message = response.statusText || message;
     }
-    throw new Error(message);
+    if (response.status === 401) {
+      unauthorizedHandler?.();
+    }
+    throw buildError(message, response.status);
   }
 
   return response.json();
@@ -44,35 +60,32 @@ export function getStats() {
   return request("/api/stats");
 }
 
-export function listChats(session_id = "default") {
-  return request(`/api/agent/chats?session_id=${encodeURIComponent(session_id)}`);
+export function listChats() {
+  return request("/api/agent/chats");
 }
 
-export function createChat({ session_id = "default", title = "New chat" } = {}) {
+export function createChat({ title = "New chat" } = {}) {
   return request("/api/agent/chats", {
     method: "POST",
-    body: JSON.stringify({ session_id, title }),
+    body: JSON.stringify({ title }),
   });
 }
 
-export function getChat(chatId, session_id = "default") {
-  return request(
-    `/api/agent/chats/${encodeURIComponent(chatId)}?session_id=${encodeURIComponent(session_id)}`
-  );
+export function getChat(chatId) {
+  return request(`/api/agent/chats/${encodeURIComponent(chatId)}`);
 }
 
-export function renameChat(chatId, title, session_id = "default") {
+export function renameChat(chatId, title) {
   return request(`/api/agent/chats/${encodeURIComponent(chatId)}`, {
     method: "PATCH",
-    body: JSON.stringify({ session_id, title }),
+    body: JSON.stringify({ title }),
   });
 }
 
-export function deleteChat(chatId, session_id = "default") {
-  return request(
-    `/api/agent/chats/${encodeURIComponent(chatId)}?session_id=${encodeURIComponent(session_id)}`,
-    { method: "DELETE" }
-  );
+export function deleteChat(chatId) {
+  return request(`/api/agent/chats/${encodeURIComponent(chatId)}`, {
+    method: "DELETE",
+  });
 }
 
 export function askMedGraph({
@@ -108,7 +121,6 @@ export function askAgent({
   top_k_papers = 6,
   max_steps = 4,
   allow_live_pubmed = true,
-  session_id = "default",
   chat_id = null,
 }) {
   return request("/api/agent/ask", {
@@ -119,7 +131,6 @@ export function askAgent({
       top_k_papers,
       max_steps,
       allow_live_pubmed,
-      session_id,
       chat_id,
     }),
   });
@@ -131,7 +142,6 @@ export async function streamAgent({
   top_k_papers = 6,
   max_steps = 4,
   allow_live_pubmed = true,
-  session_id = "default",
   chat_id = null,
   onMeta,
   onStep,
@@ -139,6 +149,7 @@ export async function streamAgent({
 }) {
   const response = await fetch(`${API_BASE}/api/agent/stream`, {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       query,
@@ -146,7 +157,6 @@ export async function streamAgent({
       top_k_papers,
       max_steps,
       allow_live_pubmed,
-      session_id,
       chat_id,
     }),
   });
@@ -155,11 +165,19 @@ export async function streamAgent({
     let message = `Stream request failed (${response.status})`;
     try {
       const data = await response.json();
-      if (data?.detail) message = data.detail;
+      if (data?.detail) {
+        message =
+          typeof data.detail === "string"
+            ? data.detail
+            : JSON.stringify(data.detail);
+      }
     } catch {
       message = response.statusText || message;
     }
-    throw new Error(message);
+    if (response.status === 401) {
+      unauthorizedHandler?.();
+    }
+    throw buildError(message, response.status);
   }
 
   const reader = response.body.getReader();
@@ -233,10 +251,9 @@ export function getGraphSlice({ entity_type, relation, limit = 80 } = {}) {
   return request(`/api/graph?${params.toString()}`);
 }
 
-export function uploadHealthReport(file, session_id = "default") {
+export function uploadHealthReport(file) {
   const form = new FormData();
   form.append("file", file);
-  form.append("session_id", session_id);
   return request("/api/agent/reports", {
     method: "POST",
     body: form,
@@ -244,56 +261,61 @@ export function uploadHealthReport(file, session_id = "default") {
 }
 
 export function getMemory(session_id = "default", chat_id = null) {
-  const params = new URLSearchParams({ session_id });
+  const params = new URLSearchParams();
   if (chat_id) params.set("chat_id", chat_id);
-  return request(`/api/agent/memory?${params.toString()}`);
+  const queryString = params.toString();
+  return request(
+    queryString ? `/api/agent/memory?${queryString}` : "/api/agent/memory"
+  );
 }
 
-export function addMemoryFact({ session_id = "default", category, fact }) {
+export function addMemoryFact({ category, fact }) {
   return request("/api/agent/memory/facts", {
     method: "POST",
-    body: JSON.stringify({ session_id, category, fact }),
+    body: JSON.stringify({ category, fact }),
   });
 }
 
-export function deleteMemoryFact(factId, session_id = "default") {
-  return request(
-    `/api/agent/memory/facts/${factId}?session_id=${encodeURIComponent(session_id)}`,
-    { method: "DELETE" }
-  );
+export function deleteMemoryFact(factId) {
+  return request(`/api/agent/memory/facts/${encodeURIComponent(factId)}`, {
+    method: "DELETE",
+  });
 }
 
-export function deleteHealthReport(reportId, session_id = "default") {
-  return request(
-    `/api/agent/reports/${reportId}?session_id=${encodeURIComponent(session_id)}`,
-    { method: "DELETE" }
-  );
+export function deleteHealthReport(reportId) {
+  return request(`/api/agent/reports/${encodeURIComponent(reportId)}`, {
+    method: "DELETE",
+  });
 }
 
 export function clearMessages(session_id = "default", chat_id = null) {
-  const params = new URLSearchParams({ session_id });
+  const params = new URLSearchParams();
   if (chat_id) params.set("chat_id", chat_id);
-  return request(`/api/agent/messages?${params.toString()}`, {
+  const queryString = params.toString();
+  return request(
+    queryString ? `/api/agent/messages?${queryString}` : "/api/agent/messages",
+    { method: "DELETE" }
+  );
+}
+
+export function clearMemory() {
+  return request("/api/agent/memory", {
     method: "DELETE",
   });
 }
 
-export function clearMemory(session_id = "default") {
-  return request(`/api/agent/memory?session_id=${encodeURIComponent(session_id)}`, {
-    method: "DELETE",
-  });
-}
-
-export function runCheckup(session_id = "default") {
+export function runCheckup() {
   return request("/api/agent/checkup", {
     method: "POST",
-    body: JSON.stringify({ session_id }),
   });
 }
 
-export function completeCheckup(session_id = "default", note = "Reviewed check-in") {
+export function completeCheckup(
+  session_id = "default",
+  note = "Reviewed check-in"
+) {
   return request("/api/agent/checkup/complete", {
     method: "POST",
-    body: JSON.stringify({ session_id, checkup_type: "routine_review", note }),
+    body: JSON.stringify({ checkup_type: "routine_review", note }),
   });
 }

@@ -10,25 +10,13 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from backend.agent.memory import save_health_report, save_profile_facts
+from backend.auth.security import validate_upload_bytes
 from backend.retrieval.embeddings import _extract_retry_delay
 
 load_dotenv()
 
 MAX_REPORT_BYTES = 10 * 1024 * 1024
-
-EXT_TO_MIME = {
-    ".pdf": "application/pdf",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".webp": "image/webp",
-    ".txt": "text/plain",
-    ".md": "text/markdown",
-    ".csv": "text/csv",
-}
-
 BINARY_MIMES = {"application/pdf", "image/png", "image/jpeg", "image/webp"}
-TEXT_MIMES = {"text/plain", "text/markdown", "text/csv"}
 
 REPORT_INSTRUCTION = (
     "You extract structured data from user-provided health reports, lab panels, "
@@ -91,19 +79,6 @@ class ParsedHealthReport(BaseModel):
     questions_for_doctor: list[str] = Field(default_factory=list)
 
 
-def resolve_mime_type(filename: str, content_type: str | None) -> str:
-    ext = Path(filename or "").suffix.lower()
-    ct = (content_type or "").split(";")[0].strip().lower()
-    if ct in BINARY_MIMES or ct in TEXT_MIMES:
-        return ct
-    if ext in EXT_TO_MIME:
-        return EXT_TO_MIME[ext]
-    raise ValueError(
-        f"Unsupported file type ({ct or ext or 'unknown'}). "
-        "Upload PDF, PNG, JPG, WEBP, TXT, MD, or CSV."
-    )
-
-
 def parse_and_store_report(
     client: genai.Client,
     filename: str,
@@ -112,13 +87,12 @@ def parse_and_store_report(
     session_id: str = "default",
     max_retries: int = 3,
 ) -> dict:
-    if not raw_bytes:
-        raise ValueError("Uploaded file is empty.")
-    if len(raw_bytes) > MAX_REPORT_BYTES:
-        raise ValueError("File exceeds the 10 MB limit.")
-
-    safe_name = Path(filename or "report").name
-    mime_type = resolve_mime_type(safe_name, content_type)
+    safe_name = Path((filename or "report").replace("\\", "/")).name or "report"
+    mime_type = validate_upload_bytes(
+        filename=safe_name,
+        content=raw_bytes,
+        max_bytes=MAX_REPORT_BYTES,
+    )
     model_name = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
     prompt = (
