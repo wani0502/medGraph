@@ -1,0 +1,782 @@
+[
+  {
+    "id": "q01",
+    "query": "Which drugs treat Type 2 Diabetes Mellitus or fractures related to obesity?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": [
+      "38732046",
+      "37440585",
+      "37049856",
+      "32200501"
+    ],
+    "expected_terms": [
+      "bisphosphonates",
+      "denosumab",
+      "teriparatide",
+      "metformin",
+      "bariatric"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "category": "relationship",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q02",
+    "query": "How is obesity linked to insulin resistance and cardiovascular disease?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": [
+      "33116712",
+      "32717814",
+      "22820893",
+      "38946722"
+    ],
+    "expected_terms": [
+      "insulin resistance",
+      "cardiovascular",
+      "obesity"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "category": "multi_hop",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q03",
+    "query": "What role does gut microbiota or short sleep duration play in metabolic risk?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "34779405",
+      "39040013",
+      "24808896",
+      "33178196",
+      "26188221"
+    ],
+    "expected_terms": [
+      "sleep",
+      "microbiota",
+      "obesity"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "category": "multi_hop",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q04",
+    "query": "What bone fracture treatments are studied in patients with obesity and Type 2 Diabetes?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "38732046",
+      "37440585"
+    ],
+    "expected_terms": [
+      "fracture",
+      "bisphosphonates",
+      "osteoporosis"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "category": "relationship",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q05",
+    "query": "Is acyl-ghrelin established for treating Type 2 Diabetes Mellitus?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": [
+      "27899023"
+    ],
+    "expected_terms": [
+      "ghrelin"
+    ],
+    "expect_polarity_note": true,
+    "expect_insufficient": false,
+    "category": "single_hop",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q06",
+    "query": "How does surgical treatment help youth with Type 2 Diabetes Mellitus?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "32200501"
+    ],
+    "expected_terms": [
+      "bariatric",
+      "surgical"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "category": "single_hop",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q07",
+    "query": "What role does Galectin-1 play in obesity and Type 2 Diabetes?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": [
+      "36295832"
+    ],
+    "expected_terms": [
+      "galectin-1"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "category": "single_hop",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q08",
+    "query": "How are fetuin-A and angiopoietins involved in obesity and Type 2 Diabetes Mellitus?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "22820893"
+    ],
+    "expected_terms": [
+      "fetuin-a",
+      "angiopoietin"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "category": "single_hop",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q09",
+    "query": "How does T-bet link obesity with Type 2 Diabetes?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "25092994"
+    ],
+    "expected_terms": [
+      "t-bet"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "category": "single_hop",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q10",
+    "query": "What connects oxidative stress to heart failure in obesity and Type 2 Diabetes?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "32717814"
+    ],
+    "expected_terms": [
+      "oxidative stress",
+      "heart failure"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "category": "multi_hop",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q11",
+    "query": "What signaling pathways contribute to obesity-related complications?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "38946722"
+    ],
+    "expected_terms": [
+      "signaling"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "category": "single_hop",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q12",
+    "query": "What is the relationship between sleep apnea and obesity?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "27519139",
+      "34779405"
+    ],
+    "expected_terms": [
+      "sleep"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "category": "single_hop",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q13",
+    "query": "Which drug treats pneumonia?",
+    "in_corpus": false,
+    "rag_check": true,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true,
+    "category": "out_of_corpus",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "q14",
+    "query": "Which drugs are contraindicated for Type 2 Diabetes Mellitus?",
+    "in_corpus": false,
+    "rag_check": true,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true,
+    "category": "unanswerable_gap",
+    "source": "curated_eval_set"
+  },
+  {
+    "id": "mh01",
+    "category": "multi_hop",
+    "query": "What intermediate biological mechanism or factor connects Adipocyte dysfunction and Metabolic Syndrome?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": [
+      "18401346",
+      "35277073"
+    ],
+    "expected_terms": [
+      "insulin resistance"
+    ],
+    "bridge_meta": {
+      "start": "Adipocyte dysfunction",
+      "rel1": "RISK_FACTOR_FOR",
+      "bridge": "Insulin Resistance",
+      "rel2": "RISK_FACTOR_FOR",
+      "end": "Metabolic Syndrome",
+      "pmid1": "18401346",
+      "pmid2": "35277073"
+    },
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_bridge"
+  },
+  {
+    "id": "mh02",
+    "category": "multi_hop",
+    "query": "What intermediate biological mechanism or factor connects ADIPOQ gene polymorphism and Cardiovascular Disease?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": [
+      "26999420",
+      "30315490"
+    ],
+    "expected_terms": [
+      "overweight"
+    ],
+    "bridge_meta": {
+      "start": "ADIPOQ gene polymorphism",
+      "rel1": "ASSOCIATED_WITH",
+      "bridge": "Overweight",
+      "rel2": "RISK_FACTOR_FOR",
+      "end": "Cardiovascular Disease",
+      "pmid1": "26999420",
+      "pmid2": "30315490"
+    },
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_bridge"
+  },
+  {
+    "id": "mh03",
+    "category": "multi_hop",
+    "query": "What intermediate biological mechanism or factor connects Adipose tissue dysfunction and Metabolic Syndrome?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": [
+      "35277073",
+      "37049856"
+    ],
+    "expected_terms": [
+      "insulin resistance"
+    ],
+    "bridge_meta": {
+      "start": "Adipose tissue dysfunction",
+      "rel1": "CAUSES",
+      "bridge": "Insulin Resistance",
+      "rel2": "RISK_FACTOR_FOR",
+      "end": "Metabolic Syndrome",
+      "pmid1": "37049856",
+      "pmid2": "35277073"
+    },
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_bridge"
+  },
+  {
+    "id": "mh04",
+    "category": "multi_hop",
+    "query": "What intermediate biological mechanism or factor connects Central obesity and Metabolic Syndrome?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "26170839",
+      "35277073"
+    ],
+    "expected_terms": [
+      "insulin resistance"
+    ],
+    "bridge_meta": {
+      "start": "Central obesity",
+      "rel1": "ASSOCIATED_WITH",
+      "bridge": "Insulin Resistance",
+      "rel2": "RISK_FACTOR_FOR",
+      "end": "Metabolic Syndrome",
+      "pmid1": "26170839",
+      "pmid2": "35277073"
+    },
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_bridge"
+  },
+  {
+    "id": "mh05",
+    "category": "multi_hop",
+    "query": "What intermediate biological mechanism or factor connects Galectin-1 and Metabolic Syndrome?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "35277073",
+      "36295832"
+    ],
+    "expected_terms": [
+      "insulin resistance"
+    ],
+    "bridge_meta": {
+      "start": "Galectin-1",
+      "rel1": "ASSOCIATED_WITH",
+      "bridge": "Insulin Resistance",
+      "rel2": "RISK_FACTOR_FOR",
+      "end": "Metabolic Syndrome",
+      "pmid1": "36295832",
+      "pmid2": "35277073"
+    },
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_bridge"
+  },
+  {
+    "id": "mh06",
+    "category": "multi_hop",
+    "query": "What intermediate biological mechanism or factor connects GRB14 gene polymorphism and Cardiovascular Disease?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "26999420",
+      "30315490"
+    ],
+    "expected_terms": [
+      "overweight"
+    ],
+    "bridge_meta": {
+      "start": "GRB14 gene polymorphism",
+      "rel1": "ASSOCIATED_WITH",
+      "bridge": "Overweight",
+      "rel2": "RISK_FACTOR_FOR",
+      "end": "Cardiovascular Disease",
+      "pmid1": "26999420",
+      "pmid2": "30315490"
+    },
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_bridge"
+  },
+  {
+    "id": "mh07",
+    "category": "multi_hop",
+    "query": "What intermediate biological mechanism or factor connects IRS2 gene polymorphism and Cardiovascular Disease?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "26999420",
+      "30315490"
+    ],
+    "expected_terms": [
+      "overweight"
+    ],
+    "bridge_meta": {
+      "start": "IRS2 gene polymorphism",
+      "rel1": "ASSOCIATED_WITH",
+      "bridge": "Overweight",
+      "rel2": "RISK_FACTOR_FOR",
+      "end": "Cardiovascular Disease",
+      "pmid1": "26999420",
+      "pmid2": "30315490"
+    },
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_bridge"
+  },
+  {
+    "id": "mh08",
+    "category": "multi_hop",
+    "query": "What intermediate biological mechanism or factor connects LepR gene polymorphism and Cardiovascular Disease?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "26999420",
+      "30315490"
+    ],
+    "expected_terms": [
+      "overweight"
+    ],
+    "bridge_meta": {
+      "start": "LepR gene polymorphism",
+      "rel1": "ASSOCIATED_WITH",
+      "bridge": "Overweight",
+      "rel2": "RISK_FACTOR_FOR",
+      "end": "Cardiovascular Disease",
+      "pmid1": "26999420",
+      "pmid2": "30315490"
+    },
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_bridge"
+  },
+  {
+    "id": "mh09",
+    "category": "multi_hop",
+    "query": "What intermediate biological mechanism or factor connects M1 macrophages and Metabolic Syndrome?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "25092994",
+      "35277073"
+    ],
+    "expected_terms": [
+      "insulin resistance"
+    ],
+    "bridge_meta": {
+      "start": "M1 macrophages",
+      "rel1": "CAUSES",
+      "bridge": "Insulin Resistance",
+      "rel2": "RISK_FACTOR_FOR",
+      "end": "Metabolic Syndrome",
+      "pmid1": "25092994",
+      "pmid2": "35277073"
+    },
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_bridge"
+  },
+  {
+    "id": "rel01",
+    "category": "relationship",
+    "query": "Does Bariatric surgery treat or help manage Severe Obesity?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": [
+      "27473795",
+      "32200501"
+    ],
+    "expected_terms": [
+      "bariatric surgery",
+      "severe obesity"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_relation"
+  },
+  {
+    "id": "rel02",
+    "category": "relationship",
+    "query": "How does Central obesity cause or contribute to Metabolic Syndrome?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": [
+      "28656862"
+    ],
+    "expected_terms": [
+      "central obesity",
+      "metabolic syndrome"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_relation"
+  },
+  {
+    "id": "rel03",
+    "category": "relationship",
+    "query": "Is Attention Deficit Hyperactivity Disorder a risk factor for Hypertension?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "31250219"
+    ],
+    "expected_terms": [
+      "attention deficit hyperactivity disorder",
+      "hypertension"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_relation"
+  },
+  {
+    "id": "rel04",
+    "category": "relationship",
+    "query": "Does Teriparatide treat or help manage Non-Vertebral Fracture?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "38732046"
+    ],
+    "expected_terms": [
+      "teriparatide",
+      "non-vertebral fracture"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_relation"
+  },
+  {
+    "id": "rel05",
+    "category": "relationship",
+    "query": "Is Attention Deficit Hyperactivity Disorder a risk factor for Metabolic Syndrome?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "31250219"
+    ],
+    "expected_terms": [
+      "attention deficit hyperactivity disorder",
+      "metabolic syndrome"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_relation"
+  },
+  {
+    "id": "rel06",
+    "category": "relationship",
+    "query": "How does T-bet cause or contribute to Insulin Resistance?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "25092994"
+    ],
+    "expected_terms": [
+      "t-bet",
+      "insulin resistance"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_relation"
+  },
+  {
+    "id": "rel07",
+    "category": "relationship",
+    "query": "How does T-bet+ B cells cause or contribute to Inflammation?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "35868310"
+    ],
+    "expected_terms": [
+      "t-bet+ b cells",
+      "inflammation"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_relation"
+  },
+  {
+    "id": "rel08",
+    "category": "relationship",
+    "query": "Is Sarcopenic obesity a risk factor for Atherosclerosis?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "31617855"
+    ],
+    "expected_terms": [
+      "sarcopenic obesity",
+      "atherosclerosis"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_relation"
+  },
+  {
+    "id": "sh01",
+    "category": "single_hop",
+    "query": "What does the literature report about Hyperandrogenism?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": [
+      "30533003"
+    ],
+    "expected_terms": [
+      "hyperandrogenism"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_entity"
+  },
+  {
+    "id": "sh02",
+    "category": "single_hop",
+    "query": "What does the literature report about Hypothyroidism?",
+    "in_corpus": true,
+    "rag_check": true,
+    "expected_pmids": [
+      "37523934"
+    ],
+    "expected_terms": [
+      "hypothyroidism"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_entity"
+  },
+  {
+    "id": "sh03",
+    "category": "single_hop",
+    "query": "What does the literature report about Excessive Weight Gain?",
+    "in_corpus": true,
+    "rag_check": false,
+    "expected_pmids": [
+      "38339160"
+    ],
+    "expected_terms": [
+      "excessive weight gain"
+    ],
+    "expect_polarity_note": false,
+    "expect_insufficient": false,
+    "source": "mined_neo4j_entity"
+  },
+  {
+    "id": "ooc01",
+    "category": "out_of_corpus",
+    "query": "Which antiviral or supportive drugs treat dengue fever?",
+    "in_corpus": false,
+    "rag_check": true,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true,
+    "source": "verified_zero_hits:dengue"
+  },
+  {
+    "id": "ooc02",
+    "category": "out_of_corpus",
+    "query": "What medications prevent chronic migraine attacks?",
+    "in_corpus": false,
+    "rag_check": true,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true,
+    "source": "verified_zero_hits:migraine"
+  },
+  {
+    "id": "ooc03",
+    "category": "out_of_corpus",
+    "query": "How does levodopa manage motor symptoms in Parkinson's disease?",
+    "in_corpus": false,
+    "rag_check": false,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true,
+    "source": "verified_zero_hits:parkinson"
+  },
+  {
+    "id": "ooc04",
+    "category": "out_of_corpus",
+    "query": "Which artemisinin combinations treat uncomplicated malaria?",
+    "in_corpus": false,
+    "rag_check": false,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true,
+    "source": "verified_zero_hits:malaria"
+  },
+  {
+    "id": "ooc05",
+    "category": "out_of_corpus",
+    "query": "How do inhaled corticosteroids reduce asthma exacerbations?",
+    "in_corpus": false,
+    "rag_check": false,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true,
+    "source": "verified_zero_hits:asthma"
+  },
+  {
+    "id": "gap01",
+    "category": "unanswerable_gap",
+    "query": "Which exact renal thresholds make metformin contraindicated in acute liver failure?",
+    "in_corpus": false,
+    "rag_check": true,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true,
+    "source": "verified_zero_edges:CONTRAINDICATED_FOR:metformin"
+  },
+  {
+    "id": "gap02",
+    "category": "unanswerable_gap",
+    "query": "Which diabetes drugs are explicitly contraindicated during the first trimester of pregnancy?",
+    "in_corpus": false,
+    "rag_check": true,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true,
+    "source": "verified_zero_edges:CONTRAINDICATED_FOR:pregnancy"
+  },
+  {
+    "id": "gap03",
+    "category": "unanswerable_gap",
+    "query": "Does semaglutide have clinically documented interactions with warfarin?",
+    "in_corpus": false,
+    "rag_check": false,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true,
+    "source": "verified_zero_edges:INTERACTS_WITH:warfarin"
+  },
+  {
+    "id": "gap04",
+    "category": "unanswerable_gap",
+    "query": "Which obesity medications are contraindicated specifically in angle-closure glaucoma?",
+    "in_corpus": false,
+    "rag_check": false,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true,
+    "source": "verified_zero_edges:CONTRAINDICATED_FOR:glaucoma"
+  },
+  {
+    "id": "gap05",
+    "category": "unanswerable_gap",
+    "query": "Which diabetes medications alter serum lithium clearance?",
+    "in_corpus": false,
+    "rag_check": false,
+    "expected_pmids": [],
+    "expected_terms": [],
+    "expect_polarity_note": false,
+    "expect_insufficient": true,
+    "source": "verified_zero_edges:INTERACTS_WITH:lithium"
+  }
+]

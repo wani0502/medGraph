@@ -6,10 +6,33 @@ import uuid
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from backend.agent.provenance import annotate_edge_conflicts
 
 DB_PATH = Path(__file__).resolve().parents[2] / "data" / "agent_memory.db"
 _LOCK = threading.Lock()
 _INITIALIZED = False
+
+_LIVE_EDGES_DDL = """
+CREATE TABLE IF NOT EXISTS live_edges (
+    id TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL,
+    source_name TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    relation TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    target_name TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    pmid TEXT NOT NULL,
+    polarity TEXT NOT NULL DEFAULT 'positive',
+    confidence REAL NOT NULL DEFAULT 0.8,
+    evidence_sentence TEXT NOT NULL DEFAULT '',
+    extraction_source TEXT NOT NULL DEFAULT 'live_pubmed_llm',
+    model_name TEXT NOT NULL DEFAULT '',
+    trust_tier TEXT NOT NULL DEFAULT 'on_the_fly',
+    updated_at TEXT NOT NULL,
+    UNIQUE(source_id, relation, target_id, pmid, polarity)
+)
+"""
 
 
 def _utc_now() -> str:
@@ -171,30 +194,35 @@ def _backfill_live_data_from_messages(conn: sqlite3.Connection) -> None:
             tgt_type = str(
                 edge.get("target_type") or (node_lookup.get(tgt) or {}).get("type") or "DISEASE"
             ).strip().upper()
-            edge_id = f"{src}:{rel}:{tgt}:{pmid}"
+            polarity = str(edge.get("polarity") or "positive").strip().lower()
+            edge_id = f"{src}:{rel.upper()}:{tgt}:{pmid}:{polarity}"
 
             cur = conn.execute(
                 """
                 INSERT OR IGNORE INTO live_edges (
                     id, source_id, source_name, source_type, relation,
                     target_id, target_name, target_type, pmid,
-                    polarity, confidence, evidence_sentence, updated_at
+                    polarity, confidence, evidence_sentence,
+                    extraction_source, model_name, trust_tier, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     edge_id,
                     src,
                     src_name,
                     src_type,
-                    rel,
+                    rel.upper(),
                     tgt,
                     tgt_name,
                     tgt_type,
                     pmid,
-                    str(edge.get("polarity") or "positive"),
+                    polarity,
                     float(edge.get("confidence") if edge.get("confidence") is not None else 0.8),
                     str(edge.get("evidence_sentence") or ""),
+                    str(edge.get("extraction_source") or "live_pubmed_llm"),
+                    str(edge.get("model_name") or ""),
+                    str(edge.get("trust_tier") or "on_the_fly"),
                     now,
                 ),
             )
@@ -345,26 +373,60 @@ def init_memory_db() -> None:
                 )
                 """
             )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS live_edges (
-                    id TEXT PRIMARY KEY,
-                    source_id TEXT NOT NULL,
-                    source_name TEXT NOT NULL,
-                    source_type TEXT NOT NULL,
-                    relation TEXT NOT NULL,
-                    target_id TEXT NOT NULL,
-                    target_name TEXT NOT NULL,
-                    target_type TEXT NOT NULL,
-                    pmid TEXT NOT NULL,
-                    polarity TEXT NOT NULL DEFAULT 'positive',
-                    confidence REAL NOT NULL DEFAULT 0.8,
-                    evidence_sentence TEXT NOT NULL DEFAULT '',
-                    updated_at TEXT NOT NULL,
-                    UNIQUE(source_id, relation, target_id, pmid)
-                )
-                """
+            conn.execute(_LIVE_EDGES_DDL)
+            live_edge_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(live_edges)").fetchall()
+            }
+            ddl_row = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'live_edges'"
+            ).fetchone()
+            compact_ddl = re.sub(r"\s+", "", (ddl_row["sql"] if ddl_row else "").lower())
+            needs_rebuild = (
+                "extraction_source" not in live_edge_cols
+                or "model_name" not in live_edge_cols
+                or "trust_tier" not in live_edge_cols
+                or "unique(source_id,relation,target_id,pmid,polarity)" not in compact_ddl
             )
+            if needs_rebuild:
+                conn.execute("ALTER TABLE live_edges RENAME TO live_edges_old")
+                conn.execute(_LIVE_EDGES_DDL)
+                ext_src_expr = (
+                    "extraction_source"
+                    if "extraction_source" in live_edge_cols
+                    else "'live_pubmed_llm'"
+                )
+                model_expr = (
+                    "model_name" if "model_name" in live_edge_cols else "''"
+                )
+                tier_expr = (
+                    "trust_tier"
+                    if "trust_tier" in live_edge_cols
+                    else "'on_the_fly'"
+                )
+                conn.execute(
+                    f"""
+                    INSERT OR IGNORE INTO live_edges (
+                        id, source_id, source_name, source_type, relation,
+                        target_id, target_name, target_type, pmid,
+                        polarity, confidence, evidence_sentence,
+                        extraction_source, model_name, trust_tier, updated_at
+                    )
+                    SELECT
+                        source_id || ':' || UPPER(relation) || ':' || target_id || ':' || pmid || ':' || LOWER(COALESCE(polarity, 'positive')),
+                        source_id, source_name, source_type, UPPER(relation),
+                        target_id, target_name, target_type, pmid,
+                        LOWER(COALESCE(polarity, 'positive')),
+                        COALESCE(confidence, 0.8),
+                        COALESCE(evidence_sentence, ''),
+                        {ext_src_expr},
+                        {model_expr},
+                        {tier_expr},
+                        updated_at
+                    FROM live_edges_old
+                    """
+                )
+                conn.execute("DROP TABLE live_edges_old")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS live_query_cache (
@@ -577,30 +639,36 @@ def upsert_live_subgraph(nodes: list[dict], edges: list[dict]) -> None:
             tgt_type = str(
                 edge.get("target_type") or (node_map.get(tgt) or {}).get("type") or "DISEASE"
             ).strip().upper()
-            edge_id = f"{src}:{rel}:{tgt}:{pmid}"
+            polarity = str(edge.get("polarity") or "positive").strip().lower()
+            if polarity not in {"positive", "negative", "uncertain"}:
+                polarity = "uncertain"
+            edge_id = f"{src}:{rel}:{tgt}:{pmid}:{polarity}"
 
             conn.execute(
                 """
                 INSERT INTO live_edges (
                     id, source_id, source_name, source_type, relation,
                     target_id, target_name, target_type, pmid,
-                    polarity, confidence, evidence_sentence, updated_at
+                    polarity, confidence, evidence_sentence,
+                    extraction_source, model_name, trust_tier, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(source_id, relation, target_id, pmid) DO UPDATE SET
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(source_id, relation, target_id, pmid, polarity) DO UPDATE SET
                     source_name = excluded.source_name,
                     source_type = excluded.source_type,
                     target_name = excluded.target_name,
                     target_type = excluded.target_type,
-                    polarity = CASE
-                        WHEN excluded.confidence >= live_edges.confidence THEN excluded.polarity
-                        ELSE live_edges.polarity
-                    END,
                     evidence_sentence = CASE
                         WHEN excluded.confidence >= live_edges.confidence THEN excluded.evidence_sentence
                         ELSE live_edges.evidence_sentence
                     END,
+                    model_name = CASE
+                        WHEN excluded.model_name <> '' THEN excluded.model_name
+                        ELSE live_edges.model_name
+                    END,
                     confidence = MAX(live_edges.confidence, excluded.confidence),
+                    extraction_source = excluded.extraction_source,
+                    trust_tier = excluded.trust_tier,
                     updated_at = excluded.updated_at
                 """,
                 (
@@ -613,9 +681,12 @@ def upsert_live_subgraph(nodes: list[dict], edges: list[dict]) -> None:
                     tgt_name,
                     tgt_type,
                     pmid,
-                    str(edge.get("polarity") or "positive"),
+                    polarity,
                     float(edge.get("confidence") if edge.get("confidence") is not None else 0.8),
                     str(edge.get("evidence_sentence") or ""),
+                    str(edge.get("extraction_source") or "live_pubmed_llm"),
+                    str(edge.get("model_name") or ""),
+                    str(edge.get("trust_tier") or "on_the_fly"),
                     now,
                 ),
             )
@@ -671,7 +742,8 @@ def get_live_entity(entity_id: str, limit: int = 40) -> dict | None:
             """
             SELECT id, source_id, source_name, source_type, relation,
                    target_id, target_name, target_type, pmid,
-                   polarity, confidence, evidence_sentence
+                   polarity, confidence, evidence_sentence,
+                   extraction_source, model_name, trust_tier
             FROM live_edges
             WHERE source_id = ? OR target_id = ?
             ORDER BY COALESCE(confidence, 0.0) DESC
@@ -679,6 +751,10 @@ def get_live_entity(entity_id: str, limit: int = 40) -> dict | None:
             """,
             (key, key, int(limit)),
         ).fetchall()
+    edges = annotate_edge_conflicts(
+        [dict(e) for e in edge_rows],
+        default_source="live_pubmed_llm",
+    )
     return {
         "entity": {
             "id": row["id"],
@@ -688,8 +764,9 @@ def get_live_entity(entity_id: str, limit: int = 40) -> dict | None:
             "aliases": json.loads(row["aliases_json"] or "[]"),
             "mention_count": int(row["mention_count"] or 0),
             "paper_count": int(row["paper_count"] or 0),
+            "trust_tier": "on_the_fly",
         },
-        "edges": [{**dict(e), "live_extracted": True} for e in edge_rows],
+        "edges": edges,
         "live_fetched": True,
     }
 
@@ -703,15 +780,20 @@ def get_live_paper_relations(pmid: str) -> list[dict]:
         rows = conn.execute(
             """
             SELECT id, source_id, source_name, source_type, relation,
-                   target_id, target_name, target_type,
-                   polarity, confidence, evidence_sentence
+                   target_id, target_name, target_type, pmid,
+                   polarity, confidence, evidence_sentence,
+                   extraction_source, model_name, trust_tier
             FROM live_edges
             WHERE pmid = ?
             ORDER BY COALESCE(confidence, 0.0) DESC
             """,
             (key,),
         ).fetchall()
-    return [dict(r) for r in rows]
+    return annotate_edge_conflicts(
+        [dict(r) for r in rows],
+        default_source="live_pubmed_llm",
+    )
+
 
 
 def create_chat(session_id: str = "default", title: str = "New chat") -> dict:

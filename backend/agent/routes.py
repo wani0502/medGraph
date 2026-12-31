@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
+from backend.agent.provenance import annotate_edge_conflicts
 
 from backend.agent.graph import (
     build_medgraph_agent,
@@ -53,6 +54,15 @@ class AgentAskResponse(BaseModel):
     sub_queries: list[str]
     pubmed_query: str | None = None
     steps_taken: int
+    local_graph_available: bool = True
+    local_graph_error: str | None = None
+    curated_edge_count: int = 0
+    live_edge_count: int = 0
+    conflict_count: int = 0
+    conflict_pairs: list[dict] = Field(default_factory=list)
+    claim_support_rate: float | None = None
+    claim_checks: list[dict] = Field(default_factory=list)
+    claim_verification: dict = Field(default_factory=dict)
     local_relevant: bool
     evidence_sufficient: bool
     live_pubmed_used: bool

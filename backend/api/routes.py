@@ -1,7 +1,7 @@
 from functools import lru_cache
 
 from fastapi import APIRouter, HTTPException, Query
-
+from backend.agent.provenance import annotate_edge_conflicts
 from backend.agent.memory import (
     compact_result_for_storage,
     ensure_chat_exists,
@@ -72,7 +72,7 @@ def search_graph(
 ):
     try:
         retriever = get_retriever()
-        return retriever.retrieve(
+        retrieved = retriever.retrieve(
             query=q,
             top_k_papers=top_k_papers,
             top_k_entities=top_k_entities,
@@ -80,10 +80,18 @@ def search_graph(
             path_limit=path_limit,
             mode=mode,
         )
+        retrieved["evidence_edges"] = annotate_edge_conflicts(
+            retrieved.get("evidence_edges") or [],
+            default_source="curated_neo4j",
+        )
+        if isinstance(retrieved.get("subgraph"), dict):
+            retrieved["subgraph"]["edges"] = annotate_edge_conflicts(
+                retrieved["subgraph"].get("edges") or [],
+                default_source="curated_neo4j",
+            )
+        return retrieved
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Retrieval failed: {exc}")
-
-
 @router.post("/ask", response_model=AskResponse)
 def ask_medgraph(payload: AskRequest):
     try:
@@ -96,6 +104,15 @@ def ask_medgraph(payload: AskRequest):
             path_limit=payload.path_limit,
             mode=payload.mode,
         )
+        retrieved["evidence_edges"] = annotate_edge_conflicts(
+            retrieved.get("evidence_edges") or [],
+            default_source="curated_neo4j",
+        )
+        if isinstance(retrieved.get("subgraph"), dict):
+            retrieved["subgraph"]["edges"] = annotate_edge_conflicts(
+                retrieved["subgraph"].get("edges") or [],
+                default_source="curated_neo4j",
+            )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Retrieval failed: {exc}")
 
@@ -188,7 +205,11 @@ def get_entity(entity_id: str, limit: int = Query(40, ge=1, le=100)):
             """,
             {"id": entity_id, "limit": limit},
         )
-        return {"entity": entity, "edges": edges}
+        entity["trust_tier"] = "curated"
+        return {
+            "entity": entity,
+            "edges": annotate_edge_conflicts(edges, default_source="curated_neo4j"),
+        }
     except HTTPException:
         raise
     except Exception as exc:
@@ -243,7 +264,11 @@ def get_paper(pmid: str):
             """,
             {"pmid": pmid},
         )
-        return {"paper": paper, "relations": relations}
+        annotated_rels = annotate_edge_conflicts(
+            [{**r, "pmid": pmid} for r in relations],
+            default_source="curated_neo4j",
+        )
+        return {"paper": paper, "relations": annotated_rels}
     except HTTPException:
         raise
     except Exception as exc:
@@ -323,6 +348,10 @@ def get_graph_slice(
                     "evidence_sentence": row["evidence_sentence"],
                 }
             )
-        return {"nodes": list(nodes.values()), "edges": edges}
+        annotated_nodes = [{**n, "trust_tier": "curated"} for n in nodes.values()]
+        return {
+            "nodes": annotated_nodes,
+            "edges": annotate_edge_conflicts(edges, default_source="curated_neo4j"),
+        }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))

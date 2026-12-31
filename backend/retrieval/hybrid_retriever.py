@@ -609,7 +609,16 @@ class HybridGraphRetriever:
         edge_limit: int = 35,
         path_limit: int = 10,
         mode: str = "hybrid",
+        query_vector: list[float] | None = None,
     ) -> dict:
+        valid_modes = {"vector", "bm25", "hybrid_rrf", "hybrid", "full_graphrag"}
+        if mode not in valid_modes:
+            raise ValueError(f"Unsupported retrieval mode: {mode}")
+
+        use_vector = mode in ("vector", "hybrid_rrf", "hybrid", "full_graphrag")
+        use_bm25 = mode in ("bm25", "hybrid_rrf", "hybrid", "full_graphrag")
+        use_graph = mode in ("hybrid", "full_graphrag")
+
         self.load_bm25_index()
         vector_papers = []
         bm25_papers = []
@@ -617,17 +626,17 @@ class HybridGraphRetriever:
         graph_edges = []
         multi_hop_paths = []
 
-        query_vector = None
-        if mode in ("hybrid", "vector"):
-            query_vector = self.embedder.embed_query(query)
+        if use_vector:
+            if query_vector is None:
+                query_vector = self.embedder.embed_query(query)
             vector_papers = self.vector_search_papers(
                 query_vector, top_k=max(top_k_papers * 2, 12)
             )
 
-        if mode in ("hybrid", "bm25"):
+        if use_bm25:
             bm25_papers = self._bm25.search(query, top_k=max(top_k_papers * 2, 12))
 
-        if mode == "hybrid" and query_vector is not None:
+        if use_graph and query_vector is not None:
             linked_entities = self.link_entities(
                 query, query_vector, top_k=top_k_entities
             )

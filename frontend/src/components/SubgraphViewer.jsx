@@ -22,6 +22,20 @@ function hashString(str) {
   return Math.abs(h);
 }
 
+function getEdgeTier(edge) {
+  if (edge?.trust_tier === "on_the_fly") return "on_the_fly";
+  if (edge?.trust_tier === "curated") return "curated";
+  if (
+    edge?.live_extracted ||
+    edge?.extraction_source === "live_pubmed_llm" ||
+    String(edge?.source || "").startsWith("live:") ||
+    String(edge?.target || "").startsWith("live:")
+  ) {
+    return "on_the_fly";
+  }
+  return "curated";
+}
+
 function computeLayout(rawNodes, rawEdges) {
   const nodeMap = new Map();
   for (const node of rawNodes || []) {
@@ -169,7 +183,7 @@ function computeLayout(rawNodes, rawEdges) {
         ...edge,
         key:
           edge.id ||
-          `${edge.source}-${edge.relation}-${edge.target}-${edge.pmid || idx}-${idx}`,
+          `${edge.source}-${edge.relation}-${edge.target}-${edge.pmid || idx}-${edge.polarity || "pos"}-${idx}`,
         pairIndex: idx,
         pairTotal: total,
         flip,
@@ -191,7 +205,7 @@ function buildEdgePath(edge, srcPos, tgtPos, srcR, tgtR) {
   const offset =
     edge.pairTotal === 1
       ? 0
-      : (edge.pairIndex - (edge.pairTotal - 1) / 2) * 30 * edge.flip;
+      : (edge.pairIndex - (edge.pairTotal - 1) / 2) * 32 * edge.flip;
 
   const mx = (srcPos.x + tgtPos.x) / 2;
   const my = (srcPos.y + tgtPos.y) / 2;
@@ -235,6 +249,7 @@ export default function SubgraphViewer({
   const [sourceMode, setSourceMode] = useState("explore");
   const [entityTypeFilter, setEntityTypeFilter] = useState("");
   const [relationFilter, setRelationFilter] = useState("");
+  const [trustFilter, setTrustFilter] = useState("");
   const [limitFilter, setLimitFilter] = useState(50);
 
   const [exploreGraph, setExploreGraph] = useState({ nodes: [], edges: [] });
@@ -290,6 +305,7 @@ export default function SubgraphViewer({
   useEffect(() => {
     if (hasQueryResult) {
       setSourceMode("query");
+      setTrustFilter("");
       setSelectedEdgeKey(null);
       setFocusedNodeId(null);
       setZoom(1);
@@ -297,14 +313,42 @@ export default function SubgraphViewer({
     }
   }, [querySubgraph, hasQueryResult]);
 
-  const activeGraph =
+  const rawActiveGraph =
     sourceMode === "query" && (hasQuerySubgraph || hasQueryResult)
       ? querySubgraph || { nodes: [], edges: [] }
       : exploreGraph;
 
+  const provenanceCounts = useMemo(() => {
+    const edges = rawActiveGraph.edges || [];
+    let curated = 0;
+    let live = 0;
+    let conflicts = 0;
+    for (const edge of edges) {
+      if (getEdgeTier(edge) === "on_the_fly") live += 1;
+      else curated += 1;
+      if (edge.conflict) conflicts += 1;
+    }
+    return { curated, live, conflicts };
+  }, [rawActiveGraph.edges]);
+
+  const filteredGraph = useMemo(() => {
+    if (!trustFilter) return rawActiveGraph;
+    const edges = (rawActiveGraph.edges || []).filter((edge) => {
+      if (trustFilter === "conflict") return Boolean(edge.conflict);
+      return getEdgeTier(edge) === trustFilter;
+    });
+    const activeIds = new Set();
+    for (const edge of edges) {
+      activeIds.add(edge.source);
+      activeIds.add(edge.target);
+    }
+    const nodes = (rawActiveGraph.nodes || []).filter((n) => activeIds.has(n.id));
+    return { nodes, edges };
+  }, [rawActiveGraph, trustFilter]);
+
   const layout = useMemo(
-    () => computeLayout(activeGraph.nodes, activeGraph.edges),
-    [activeGraph]
+    () => computeLayout(filteredGraph.nodes, filteredGraph.edges),
+    [filteredGraph]
   );
 
   useEffect(() => {
@@ -451,6 +495,7 @@ export default function SubgraphViewer({
 
   const showAllEdgeLabels = layout.edges.length <= 26;
   const centerTransform = `translate(${pan.x} ${pan.y}) translate(${VIEW_W / 2} ${VIEW_H / 2}) scale(${zoom}) translate(${-VIEW_W / 2} ${-VIEW_H / 2})`;
+  const selectedTier = selectedEdge ? getEdgeTier(selectedEdge) : null;
 
   return (
     <section id="subgraph-section" className="mg-card p-5 space-y-4">
@@ -460,9 +505,19 @@ export default function SubgraphViewer({
             <h2 className="text-base font-bold text-[var(--mg-text)]">
               Interactive Knowledge Subgraph
             </h2>
-            {sourceMode === "query" && liveGraphUsed && (
-              <span className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-[10px] font-semibold text-teal-700">
-                Live PubMed Graph · Session Only
+            {provenanceCounts.curated > 0 && (
+              <span className="rounded-full border border-slate-300 bg-slate-50 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                Curated: {provenanceCounts.curated}
+              </span>
+            )}
+            {provenanceCounts.live > 0 && (
+              <span className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[10px] font-semibold text-sky-800">
+                Auto-extracted: {provenanceCounts.live}
+              </span>
+            )}
+            {provenanceCounts.conflicts > 0 && (
+              <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[10px] font-semibold text-rose-700">
+                Conflicts: {provenanceCounts.conflicts}
               </span>
             )}
           </div>
@@ -470,7 +525,7 @@ export default function SubgraphViewer({
             {sourceMode === "query" && hasQueryResult
               ? hasQuerySubgraph
                 ? liveGraphUsed && !localRelevant
-                  ? `Dynamically extracted from ${livePubmedCount} live PubMed abstracts${queryLabel ? ` for “${truncateLabel(queryLabel, 50)}”` : ""}`
+                  ? `Auto-extracted from ${livePubmedCount} live PubMed abstracts (saved to SQLite)${queryLabel ? ` for “${truncateLabel(queryLabel, 48)}”` : ""}`
                   : `Query evidence graph${queryLabel ? ` for “${truncateLabel(queryLabel, 58)}”` : ""}`
                 : `No graph edges${queryLabel ? ` for “${truncateLabel(queryLabel, 58)}”` : ""}`
               : "Live Neo4j graph slice — click nodes for entity details or edges for PubMed evidence"}
@@ -503,6 +558,18 @@ export default function SubgraphViewer({
 
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Filter by trust tier"
+            value={trustFilter}
+            onChange={(e) => setTrustFilter(e.target.value)}
+            className="mg-select"
+          >
+            <option value="">All provenance</option>
+            <option value="curated">Curated Neo4j</option>
+            <option value="on_the_fly">Auto-extracted (Live)</option>
+            <option value="conflict">Conflicts only</option>
+          </select>
+
           <select
             aria-label="Filter by entity type"
             value={entityTypeFilter}
@@ -545,13 +612,13 @@ export default function SubgraphViewer({
             ))}
           </select>
 
-          {(entityTypeFilter || relationFilter) && (
+          {(entityTypeFilter || relationFilter || trustFilter) && (
             <button
               type="button"
               onClick={() => {
                 setEntityTypeFilter("");
                 setRelationFilter("");
-                setSourceMode("explore");
+                setTrustFilter("");
               }}
               className="mg-btn-ghost py-1.5 text-xs"
             >
@@ -609,18 +676,22 @@ export default function SubgraphViewer({
         {layout.nodes.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center px-6 space-y-1.5">
             <p className="text-sm font-bold text-[var(--mg-text)]">
-              {sourceMode === "query" && !localRelevant
-                ? "No extracted edges for this topic"
-                : "No matching edges"}
+              {trustFilter
+                ? "No edges match the selected provenance filter"
+                : sourceMode === "query" && !localRelevant
+                  ? "No extracted edges for this topic"
+                  : "No matching edges"}
             </p>
             <p className="text-xs text-[var(--mg-text-muted)] max-w-md">
-              {sourceMode === "explore"
-                ? "Try clearing the entity or relation filter."
-                : !localRelevant
-                  ? livePubmedUsed
-                    ? `Fetched ${livePubmedCount} live PubMed abstracts, but no high-confidence triples were extracted for plotting.`
-                    : "This topic is outside the local Type 2 Diabetes and obesity graph. Run with Agent + Live PubMed enabled to fetch and build a live graph."
-                  : "No graph subgraph was returned for this query mode. Switch to Hybrid RRF or Explore Corpus."}
+              {trustFilter
+                ? "Switch the provenance dropdown back to All provenance to view every edge."
+                : sourceMode === "explore"
+                  ? "Try clearing the entity or relation filter."
+                  : !localRelevant
+                    ? livePubmedUsed
+                      ? `Fetched ${livePubmedCount} live PubMed abstracts, but no high-confidence triples were extracted for plotting.`
+                      : "This topic is outside the local Type 2 Diabetes and obesity graph. Run with Agent + Live PubMed enabled to fetch and build a live graph."
+                    : "No graph subgraph was returned for this query mode. Switch to Hybrid RRF or Explore Corpus."}
             </p>
           </div>
         ) : (
@@ -661,6 +732,7 @@ export default function SubgraphViewer({
                 if (!geom) return null;
 
                 const polarity = getPolarityStyle(edge.polarity);
+                const isLive = getEdgeTier(edge) === "on_the_fly";
                 const isSelected = selectedEdgeKey === edge.key;
                 const isHovered = hoveredEdgeKey === edge.key;
                 const connectedToFocus =
@@ -670,11 +742,15 @@ export default function SubgraphViewer({
                 const dimmed =
                   focusedNodeId && !connectedToFocus && !isSelected && !isHovered;
 
+                const labelText = isLive
+                  ? `AUTO · ${edge.relation}`
+                  : edge.relation;
+
                 return (
                   <g
                     key={edge.key}
                     className="mg-graph-edge-group"
-                    opacity={dimmed ? 0.16 : isSelected || isHovered ? 1 : 0.78}
+                    opacity={dimmed ? 0.16 : isSelected || isHovered ? 1 : isLive ? 0.72 : 0.85}
                     onPointerDown={(e) => e.stopPropagation()}
                     onMouseEnter={() => setHoveredEdgeKey(edge.key)}
                     onMouseLeave={() =>
@@ -687,6 +763,15 @@ export default function SubgraphViewer({
                     }}
                   >
                     <path d={geom.d} fill="none" stroke="transparent" strokeWidth="14" />
+                    {edge.conflict && (
+                      <path
+                        d={geom.d}
+                        fill="none"
+                        stroke="#e11d48"
+                        strokeWidth={isSelected ? 10 : 7}
+                        opacity="0.22"
+                      />
+                    )}
                     <path
                       d={geom.d}
                       fill="none"
@@ -703,7 +788,7 @@ export default function SubgraphViewer({
                         dominantBaseline="middle"
                         className="mg-graph-edge-label"
                       >
-                        {edge.relation}
+                        {edge.conflict ? `! ${labelText}` : labelText}
                       </text>
                     )}
                   </g>
@@ -713,6 +798,8 @@ export default function SubgraphViewer({
               {layout.nodes.map((node) => {
                 const pos = positions[node.id] || { x: node.x, y: node.y };
                 const palette = getEntityColor(node.type);
+                const isLiveNode =
+                  node.trust_tier === "on_the_fly" || String(node.id).startsWith("live:");
                 const isSelectedEdgeEnd =
                   selectedEdge &&
                   (selectedEdge.source === node.id || selectedEdge.target === node.id);
@@ -729,15 +816,15 @@ export default function SubgraphViewer({
                     opacity={dimmed ? 0.25 : 1}
                     onPointerDown={(e) => handleNodePointerDown(e, node)}
                   >
-                    <title>{`${node.name} (${node.type})`}</title>
-                    {(node.seed || isFocused || isSelectedEdgeEnd) && (
+                    <title>{`${node.name} (${node.type}) · ${isLiveNode ? "Auto-extracted live entity" : "Curated Neo4j entity"}`}</title>
+                    {(node.seed || isLiveNode || isFocused || isSelectedEdgeEnd) && (
                       <circle
                         r={node.r + 5}
                         fill="none"
-                        stroke={palette.stroke}
+                        stroke={isLiveNode ? "#0284c7" : palette.stroke}
                         strokeWidth="1.5"
-                        strokeDasharray={node.seed && !isFocused ? "3 2.5" : undefined}
-                        opacity="0.55"
+                        strokeDasharray={isLiveNode || (node.seed && !isFocused) ? "3 2.5" : undefined}
+                        opacity="0.6"
                       />
                     )}
                     <circle
@@ -803,11 +890,19 @@ export default function SubgraphViewer({
               {style.label}
             </span>
           ))}
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full border border-dashed border-sky-600 bg-sky-50" />
+            Auto-extracted
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-rose-500/35 border border-rose-500" />
+            Conflict
+          </span>
         </div>
       </div>
 
       {selectedEdge && (
-        <div className="mg-subcard p-4 space-y-2 mg-fade-in">
+        <div className="mg-subcard p-4 space-y-2.5 mg-fade-in">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <button
@@ -831,6 +926,17 @@ export default function SubgraphViewer({
 
             <div className="flex flex-wrap items-center gap-1.5">
               <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                  selectedTier === "on_the_fly"
+                    ? "border-sky-200 bg-sky-50 text-sky-800"
+                    : "border-slate-300 bg-slate-50 text-slate-700"
+                }`}
+              >
+                {selectedTier === "on_the_fly"
+                  ? "Auto-extracted · Live PubMed"
+                  : "Curated Neo4j"}
+              </span>
+              <span
                 className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize ${
                   getPolarityStyle(selectedEdge.polarity).badge
                 }`}
@@ -839,7 +945,7 @@ export default function SubgraphViewer({
               </span>
               {selectedEdge.confidence != null && (
                 <span className="mg-mono text-[10px] font-semibold text-[var(--mg-text-muted)]">
-                  conf {Number(selectedEdge.confidence).toFixed(2)}
+                  conf {Number(selectedEdge.confidence).toFixed(2)} · uncalibrated LLM
                 </span>
               )}
               {selectedEdge.pmid && (
@@ -861,8 +967,33 @@ export default function SubgraphViewer({
             </div>
           </div>
 
+          {selectedEdge.conflict && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              <strong>Contradictory evidence:</strong> opposite polarity (
+              {(selectedEdge.conflict_polarities || []).join(", ")}) also recorded for this
+              relationship
+              {selectedEdge.conflict_pmids?.length
+                ? ` in PMID ${selectedEdge.conflict_pmids.join(", ")}`
+                : ""}
+              .
+            </div>
+          )}
+
+          {!selectedEdge.conflict && selectedEdge.mixed_polarity && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              <strong>Mixed polarity:</strong> additional{" "}
+              {(selectedEdge.conflict_polarities || []).join(", ")} evidence exists for
+              this relationship.
+            </div>
+          )}
+
           <p className="text-xs leading-5 text-[var(--mg-text-muted)] italic">
             “{selectedEdge.evidence_sentence || "No evidence sentence recorded."}”
+          </p>
+
+          <p className="text-[10px] mg-mono text-[var(--mg-text-muted)]">
+            source={selectedEdge.extraction_source || "curated_neo4j"}
+            {selectedEdge.model_name ? ` · model=${selectedEdge.model_name}` : ""}
           </p>
         </div>
       )}

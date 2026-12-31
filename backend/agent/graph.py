@@ -10,13 +10,20 @@ from google import genai
 from google.genai import types
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
-
+from backend.agent.verifier import (
+    adjust_evidence_strength,
+    verify_answer_claims,
+)
 from backend.agent.memory import (
     build_memory_context,
     compact_result_for_storage,
     ensure_chat_exists,
     save_message,
     save_profile_facts,
+)
+from backend.agent.provenance import (
+    annotate_edge_conflicts,
+    summarize_provenance,
 )
 from backend.agent.tools import (
     cache_live_subgraph,
@@ -64,8 +71,8 @@ PLAN_INSTRUCTION = (
     "search for any disease or drug, and persistent user health memory/reports. "
     "Resolve pronouns or references using USER MEMORY and RECENT CONVERSATION when present. "
     "Return 1 focused sub-query for simple questions or 2 to 3 sub-queries for multi-part "
-    "comparisons. Fix medical typos. Also provide a concise keyword pubmed_query for NCBI "
-    "PubMed search. Extract any durable personal health facts newly stated by the user "
+    "comparisons. Fix medical typos. Also provide a concise keyword pubmed_query (2 to 4 words) "
+    "for NCBI PubMed search. Extract any durable personal health facts newly stated by the user "
     "(conditions, medications, allergies, symptoms, lifestyle, goals) into user_facts; "
     "leave user_facts empty if the user only asked a general medical question."
 )
@@ -93,6 +100,8 @@ EXTRACT_GRAPH_INSTRUCTION = (
     "abstracts. Extract up to 20 high-value, distinct biomedical triples that directly "
     "help explain the user's question (drugs, diseases, symptoms, risk factors, genes, "
     "proteins, procedures, treatments). "
+    "Preserve opposing findings as separate triples with distinct polarity values "
+    "('positive', 'negative', or 'uncertain') rather than merging away contradictions. "
     "Use canonical names so repeated concepts share identical source_name/target_name "
     "spelling. Copy each pmid strictly from the provided abstracts and copy a short "
     "verbatim evidence_sentence from that abstract."
@@ -100,12 +109,15 @@ EXTRACT_GRAPH_INSTRUCTION = (
 
 SYNTH_ADDENDUM = (
     " When papers include live PubMed abstracts fetched for this session, cite them "
-    "inline as [PMID: <number>] exactly like local papers, and briefly note that "
-    "evidence came from live PubMed search when the local graph lacked coverage. "
-    "When USER HEALTH MEMORY or uploaded reports are present, clearly connect relevant "
-    "literature findings to the user's context, explicitly distinguish facts from the "
-    "user's uploaded report/memory from PubMed literature, and never attach [PMID: ...] "
-    "tags to personal report values or user statements. Do not diagnose or prescribe."
+    "inline as [PMID: <number>] exactly like local papers, and briefly note when claims "
+    "rely on on-the-fly LLM extraction from live PubMed abstracts rather than the curated "
+    "local graph. When contradictory or opposing-polarity relations exist for the same "
+    "pair, present both findings explicitly in polarity_or_conflict_notes and the answer "
+    "instead of choosing one side. When USER HEALTH MEMORY or uploaded reports are present, "
+    "clearly connect relevant literature findings to the user's context, explicitly "
+    "distinguish facts from the user's uploaded report/memory from PubMed literature, and "
+    "never attach [PMID: ...] tags to personal report values or user statements. "
+    "Do not diagnose or prescribe."
 )
 
 
@@ -141,6 +153,7 @@ class EvidenceGrade(BaseModel):
     refined_query: str | None = None
     expand_entity_ids: list[str] = Field(default_factory=list)
     reasoning: str
+
 
 class ExtractedTriple(BaseModel):
     source_name: str
@@ -199,7 +212,7 @@ class AgentState(TypedDict):
     pending_queries: list[str]
     seen_queries: list[str]
     pubmed_query: str
-    pubmed_queries:str
+    pubmed_queries: list[str]
     expanded_entities: list[str]
     linked_entities: list[dict]
     papers: list[dict]
@@ -209,6 +222,8 @@ class AgentState(TypedDict):
     evidence_edges: list[dict]
     multi_hop_paths: list[dict]
     subgraph: dict
+    local_graph_available: bool
+    local_graph_error: str | None
     local_relevant: bool
     evidence_sufficient: bool
     needs_live_pubmed: bool
@@ -222,6 +237,9 @@ class AgentState(TypedDict):
     evidence_strength: str
     citations: list[dict]
     unverified_pmids: list[str]
+    claim_checks: list[dict]
+    claim_support_rate: float | None
+    claim_verification: dict
     paper_map: dict[str, dict]
     synthesis_runs: int
     max_synthesis_runs: int
@@ -305,7 +323,7 @@ def _merge_entities(existing: list[dict], incoming: list[dict], limit: int = 14)
     return ranked[:limit]
 
 
-def _merge_edges(existing: list[dict], incoming: list[dict], limit: int = 35) -> list[dict]:
+def _merge_edges(existing: list[dict], incoming: list[dict], limit: int = 40) -> list[dict]:
     by_id: dict[str, dict] = {}
     for edge in existing + incoming:
         eid = edge.get("evidence_id") or edge.get("id")
@@ -319,9 +337,13 @@ def _merge_edges(existing: list[dict], incoming: list[dict], limit: int = 35) ->
             new_score = float(edge.get("relevance_score") or edge.get("confidence") or 0.0)
             if new_score > prev_score:
                 by_id[eid] = dict(edge)
+    annotated = annotate_edge_conflicts(list(by_id.values()))
     ranked = sorted(
-        by_id.values(),
-        key=lambda e: float(e.get("relevance_score") or e.get("confidence") or 0.0),
+        annotated,
+        key=lambda e: (
+            bool(e.get("conflict")),
+            float(e.get("relevance_score") or e.get("confidence") or 0.0),
+        ),
         reverse=True,
     )
     return ranked[:limit]
@@ -348,6 +370,7 @@ def _merge_paths(existing: list[dict], incoming: list[dict], limit: int = 10) ->
 
 
 def _build_subgraph(entities: list[dict], edges: list[dict]) -> dict:
+    annotated_edges = annotate_edge_conflicts(edges)
     seed_ids = {e["id"] for e in entities}
     nodes_by_id: dict[str, dict] = {
         e["id"]: {
@@ -356,11 +379,12 @@ def _build_subgraph(entities: list[dict], edges: list[dict]) -> dict:
             "type": e["type"],
             "mention_count": e.get("mention_count", 1),
             "seed": True,
+            "trust_tier": "on_the_fly" if str(e["id"]).startswith("live:") else "curated",
         }
         for e in entities
     }
     clean_edges = []
-    for edge in edges:
+    for edge in annotated_edges:
         src = edge.get("source_id") or edge.get("source")
         tgt = edge.get("target_id") or edge.get("target")
         if not src or not tgt or src == tgt:
@@ -372,6 +396,7 @@ def _build_subgraph(entities: list[dict], edges: list[dict]) -> dict:
                 "name": edge.get("source_name", src),
                 "type": edge.get("source_type", "DISEASE"),
                 "seed": src in seed_ids,
+                "trust_tier": "on_the_fly" if str(src).startswith("live:") else "curated",
             },
         )
         nodes_by_id.setdefault(
@@ -381,6 +406,7 @@ def _build_subgraph(entities: list[dict], edges: list[dict]) -> dict:
                 "name": edge.get("target_name", tgt),
                 "type": edge.get("target_type", "DISEASE"),
                 "seed": tgt in seed_ids,
+                "trust_tier": "on_the_fly" if str(tgt).startswith("live:") else "curated",
             },
         )
         clean_edges.append(
@@ -388,11 +414,22 @@ def _build_subgraph(entities: list[dict], edges: list[dict]) -> dict:
                 "id": edge.get("evidence_id") or edge.get("id"),
                 "source": src,
                 "target": tgt,
+                "source_name": edge.get("source_name") or nodes_by_id[src]["name"],
+                "target_name": edge.get("target_name") or nodes_by_id[tgt]["name"],
                 "relation": edge["relation"],
                 "polarity": edge["polarity"],
                 "confidence": edge["confidence"],
+                "confidence_calibrated": False,
                 "pmid": edge["pmid"],
-                "evidence_sentence": edge["evidence_sentence"],
+                "evidence_sentence": edge.get("evidence_sentence", ""),
+                "extraction_source": edge["extraction_source"],
+                "trust_tier": edge["trust_tier"],
+                "model_name": edge.get("model_name", ""),
+                "live_extracted": edge["live_extracted"],
+                "conflict": edge["conflict"],
+                "mixed_polarity": edge["mixed_polarity"],
+                "conflict_polarities": edge["conflict_polarities"],
+                "conflict_pmids": edge["conflict_pmids"],
             }
         )
     return {"nodes": list(nodes_by_id.values()), "edges": clean_edges}
@@ -476,29 +513,55 @@ def build_medgraph_agent(
         if query_to_run is None:
             return {"pending_queries": pending, "seen_queries": seen}
 
-        res = search_hybrid(
-            retriever=retriever,
-            query=query_to_run,
-            mode=state["mode"],
-            top_k_papers=state["top_k_papers"],
-            top_k_entities=6,
-            edge_limit=20,
-            path_limit=6,
+        step = state["step"] + 1
+        trace = list(state["trace"])
+        try:
+            res = search_hybrid(
+                retriever=retriever,
+                query=query_to_run,
+                mode=state["mode"],
+                top_k_papers=state["top_k_papers"],
+                top_k_entities=6,
+                edge_limit=20,
+                path_limit=6,
+            )
+        except Exception as exc:
+            trace.append(
+                {
+                    "node": "retrieve",
+                    "step": step,
+                    "detail": (
+                        f"Local Neo4j unavailable ({exc}); switching to live PubMed fallback"
+                    ),
+                }
+            )
+            return {
+                "step": step,
+                "pending_queries": [],
+                "seen_queries": seen,
+                "local_graph_available": False,
+                "local_graph_error": str(exc),
+                "local_relevant": False,
+                "needs_live_pubmed": True,
+                "trace": trace,
+            }
+
+        curated_edges = annotate_edge_conflicts(
+            res["evidence_edges"],
+            default_source="curated_neo4j",
         )
         merged_papers = _merge_papers(state["papers"], res["papers"], limit=10)
         merged_entities = _merge_entities(state["linked_entities"], res["linked_entities"], limit=12)
-        merged_edges = _merge_edges(state["evidence_edges"], res["evidence_edges"], limit=35)
+        merged_edges = _merge_edges(state["evidence_edges"], curated_edges, limit=40)
         merged_paths = _merge_paths(state["multi_hop_paths"], res["multi_hop_paths"], limit=10)
         subgraph = _build_subgraph(merged_entities, merged_edges)
-        step = state["step"] + 1
-        trace = list(state["trace"])
         trace.append(
             {
                 "node": "retrieve",
                 "step": step,
                 "detail": (
-                    f"Query '{query_to_run}' returned {len(res['papers'])} local papers, "
-                    f"{len(res['evidence_edges'])} edges, {len(res['multi_hop_paths'])} paths"
+                    f"Query '{query_to_run}' returned {len(res['papers'])} curated papers, "
+                    f"{len(curated_edges)} edges, {len(res['multi_hop_paths'])} paths"
                 ),
             }
         )
@@ -594,32 +657,53 @@ def build_medgraph_agent(
         expanded = list(state["expanded_entities"])
         new_edges = []
         new_paths = []
-        for eid in target_ids:
-            info = inspect_entity(eid, limit=20)
-            new_edges.extend(info["edges"])
-            if eid not in expanded:
-                expanded.append(eid)
-        if len(target_ids) >= 2:
-            new_paths.extend(find_multi_hop_path(target_ids[0], target_ids[1], limit=6))
-        elif len(state["linked_entities"]) >= 2:
-            new_paths.extend(
-                find_multi_hop_path(
-                    state["linked_entities"][0]["id"],
-                    state["linked_entities"][1]["id"],
-                    limit=6,
-                )
-            )
-
-        merged_edges = _merge_edges(state["evidence_edges"], new_edges, limit=35)
-        merged_paths = _merge_paths(state["multi_hop_paths"], new_paths, limit=10)
-        subgraph = _build_subgraph(state["linked_entities"], merged_edges)
         step = state["step"] + 1
         trace = list(state["trace"])
+
+        try:
+            for eid in target_ids:
+                info = inspect_entity(eid, limit=20)
+                new_edges.extend(info["edges"])
+                if eid not in expanded:
+                    expanded.append(eid)
+            if len(target_ids) >= 2:
+                new_paths.extend(find_multi_hop_path(target_ids[0], target_ids[1], limit=6))
+            elif len(state["linked_entities"]) >= 2:
+                new_paths.extend(
+                    find_multi_hop_path(
+                        state["linked_entities"][0]["id"],
+                        state["linked_entities"][1]["id"],
+                        limit=6,
+                    )
+                )
+        except Exception as exc:
+            trace.append(
+                {
+                    "node": "expand",
+                    "step": step,
+                    "detail": f"Graph expansion skipped due to Neo4j error: {exc}",
+                }
+            )
+            return {
+                "step": step,
+                "pending_expand_ids": [],
+                "local_graph_available": False,
+                "local_graph_error": str(exc),
+                "trace": trace,
+            }
+
+        curated_new = annotate_edge_conflicts(
+            new_edges,
+            default_source="curated_neo4j",
+        )
+        merged_edges = _merge_edges(state["evidence_edges"], curated_new, limit=40)
+        merged_paths = _merge_paths(state["multi_hop_paths"], new_paths, limit=10)
+        subgraph = _build_subgraph(state["linked_entities"], merged_edges)
         trace.append(
             {
                 "node": "expand",
                 "step": step,
-                "detail": f"Expanded {target_ids}; added {len(new_edges)} edges and {len(new_paths)} bridge paths",
+                "detail": f"Expanded {target_ids}; added {len(curated_new)} curated edges and {len(new_paths)} bridge paths",
             }
         )
         return {
@@ -633,31 +717,38 @@ def build_medgraph_agent(
         }
 
     def live_pubmed_node(state: AgentState) -> dict:
-     candidate_queries = list(state.get("pubmed_queries") or [])
-     if not candidate_queries and state.get("pubmed_query"):
-         candidate_queries = [state["pubmed_query"]]
-     if not candidate_queries:
-         candidate_queries = [state["original_query"]]
+        candidate_queries = list(state.get("pubmed_queries") or [])
+        if not candidate_queries:
+            for q in [
+                state.get("pubmed_query"),
+                *(state.get("sub_queries") or []),
+                state.get("original_query"),
+            ]:
+                cleaned = (q or "").strip()
+                if cleaned and cleaned.lower() not in {c.lower() for c in candidate_queries}:
+                    candidate_queries.append(cleaned)
+                if len(candidate_queries) >= 3:
+                    break
 
-     outcome = fetch_live_pubmed_multi(candidate_queries, max_search=12, max_papers=6)
-     live_papers = outcome["papers"]
-     queries_label = " | ".join(outcome["queries_run"])
-     step = state["step"] + 1
-     trace = list(state["trace"])
-     if outcome["error"]:
-         detail = f"Live PubMed lookup [{queries_label}] failed: {outcome['error']}"
-     elif outcome["cached"]:
-         detail = f"Loaded {len(live_papers)} cached live PubMed papers from [{queries_label}]"
-     else:
-         detail = f"Fetched {len(live_papers)} live PubMed papers from [{queries_label}] (saved to SQLite)"
-     trace.append({"node": "live_pubmed", "step": step, "detail": detail})
-     return {
-         "step": step,
-         "live_papers": live_papers,
-         "live_pubmed_attempted": True,
-         "live_pubmed_error": outcome["error"],
-         "trace": trace,
-     }
+        outcome = fetch_live_pubmed_multi(candidate_queries, max_search=12, max_papers=6)
+        live_papers = outcome["papers"]
+        queries_label = " | ".join(outcome["queries_run"])
+        step = state["step"] + 1
+        trace = list(state["trace"])
+        if outcome["error"]:
+            detail = f"Live PubMed lookup [{queries_label}] failed: {outcome['error']}"
+        elif outcome["cached"]:
+            detail = f"Loaded {len(live_papers)} cached live PubMed papers from [{queries_label}]"
+        else:
+            detail = f"Fetched {len(live_papers)} live PubMed papers from [{queries_label}] (saved to SQLite)"
+        trace.append({"node": "live_pubmed", "step": step, "detail": detail})
+        return {
+            "step": step,
+            "live_papers": live_papers,
+            "live_pubmed_attempted": True,
+            "live_pubmed_error": outcome["error"],
+            "trace": trace,
+        }
 
     def extract_live_subgraph_node(state: AgentState) -> dict:
         live_papers = state["live_papers"]
@@ -685,7 +776,7 @@ def build_medgraph_agent(
             nodes_by_id: dict[str, dict] = {}
             edges = []
             seen_edge_keys = set()
-            for idx, triple in enumerate(extracted.triples):
+            for triple in extracted.triples:
                 pmid = str(triple.pmid).strip()
                 if pmid not in valid_pmids:
                     continue
@@ -697,9 +788,12 @@ def build_medgraph_agent(
                 tgt_slug = _slugify(triple.target_name)
                 if not src_slug or not tgt_slug or src_slug == tgt_slug:
                     continue
+                polarity = str(triple.polarity or "positive").strip().lower()
+                if polarity not in {"positive", "negative", "uncertain"}:
+                    polarity = "uncertain"
                 src_id = f"live:{src_slug}"
                 tgt_id = f"live:{tgt_slug}"
-                dedup_key = (src_id, triple.relation, tgt_id, pmid)
+                dedup_key = (src_id, triple.relation, tgt_id, pmid, polarity)
                 if dedup_key in seen_edge_keys:
                     continue
                 seen_edge_keys.add(dedup_key)
@@ -713,6 +807,7 @@ def build_medgraph_agent(
                         "mention_count": 0,
                         "paper_count": 0,
                         "match_sources": ["pubmed_live"],
+                        "trust_tier": "on_the_fly",
                         "seed": False,
                     },
                 )
@@ -725,13 +820,14 @@ def build_medgraph_agent(
                         "mention_count": 0,
                         "paper_count": 0,
                         "match_sources": ["pubmed_live"],
+                        "trust_tier": "on_the_fly",
                         "seed": False,
                     },
                 )
                 nodes_by_id[src_id]["mention_count"] += 1
                 nodes_by_id[tgt_id]["mention_count"] += 1
 
-                edge_id = f"live:{src_slug}:{triple.relation}:{tgt_slug}:{pmid}:{idx}"
+                edge_id = f"{src_id}:{triple.relation}:{tgt_id}:{pmid}:{polarity}"
                 edges.append(
                     {
                         "id": edge_id,
@@ -745,14 +841,23 @@ def build_medgraph_agent(
                         "target_id": tgt_id,
                         "target_name": nodes_by_id[tgt_id]["name"],
                         "target_type": nodes_by_id[tgt_id]["type"],
-                        "polarity": triple.polarity,
+                        "polarity": polarity,
                         "confidence": round(float(triple.confidence), 2),
+                        "confidence_calibrated": False,
                         "pmid": pmid,
                         "evidence_sentence": triple.evidence_sentence.strip(),
+                        "extraction_source": "live_pubmed_llm",
+                        "model_name": model_name,
+                        "trust_tier": "on_the_fly",
                         "live_extracted": True,
                     }
                 )
 
+            edges = annotate_edge_conflicts(
+                edges,
+                default_source="live_pubmed_llm",
+                default_model=model_name,
+            )
             nodes = list(nodes_by_id.values())
             for node in nodes:
                 pmids_for_node = {
@@ -764,11 +869,16 @@ def build_medgraph_agent(
 
             if nodes and edges:
                 cache_live_subgraph(nodes, edges)
+            conflict_count = sum(1 for e in edges if e.get("conflict"))
+            detail = (
+                f"Auto-extracted {len(nodes)} live nodes and {len(edges)} edges "
+                f"(model={model_name}, conflicts={conflict_count})"
+            )
             trace.append(
                 {
                     "node": "extract_graph",
                     "step": state["step"],
-                    "detail": f"Built dynamic session graph with {len(nodes)} nodes and {len(edges)} evidence-backed edges",
+                    "detail": detail,
                 }
             )
             return {
@@ -790,18 +900,25 @@ def build_medgraph_agent(
         has_live = bool(state["live_papers"])
         if not state["local_relevant"]:
             papers_for_ctx = list(state["live_papers"])
-            edges_for_ctx = list(state["live_graph_edges"])
+            edges_for_ctx = annotate_edge_conflicts(
+                list(state["live_graph_edges"]),
+                default_source="live_pubmed_llm",
+                default_model=model_name,
+            )
             paths_for_ctx = []
         elif has_live:
             live_ids = {str(p["pmid"]) for p in state["live_papers"]}
             papers_for_ctx = list(state["live_papers"]) + [
                 p for p in state["papers"] if str(p["pmid"]) not in live_ids
             ][:4]
-            edges_for_ctx = _merge_edges(state["evidence_edges"], state["live_graph_edges"], limit=35)
+            edges_for_ctx = _merge_edges(state["evidence_edges"], state["live_graph_edges"], limit=40)
             paths_for_ctx = state["multi_hop_paths"]
         else:
             papers_for_ctx = state["papers"]
-            edges_for_ctx = state["evidence_edges"]
+            edges_for_ctx = annotate_edge_conflicts(
+                state["evidence_edges"],
+                default_source="curated_neo4j",
+            )
             paths_for_ctx = state["multi_hop_paths"]
 
         context_payload = {
@@ -816,16 +933,22 @@ def build_medgraph_agent(
 
         if not allowed_pmids:
             trace = list(state["trace"])
-            detail = "No relevant local or live PubMed papers available for grounded synthesis"
+            if not state.get("local_graph_available", True):
+                detail = "Local Neo4j was unavailable and live PubMed returned no usable abstracts"
+                msg = (
+                    "The local Neo4j knowledge graph is currently unreachable, and live PubMed "
+                    "fallback did not return usable abstracts."
+                )
+            else:
+                detail = "No relevant local or live PubMed papers available for grounded synthesis"
+                msg = (
+                    "The local knowledge graph lacked relevant papers for this question, "
+                    "and live PubMed fallback did not return usable abstracts."
+                )
             if state["live_pubmed_error"]:
                 detail += f" (PubMed error: {state['live_pubmed_error']})"
-            trace.append({"node": "synthesize", "step": state["step"], "detail": detail})
-            msg = (
-                "The local knowledge graph lacked relevant papers for this question, "
-                "and live PubMed fallback did not return usable abstracts."
-            )
-            if state["live_pubmed_error"]:
                 msg += f" PubMed lookup error: {state['live_pubmed_error']}."
+            trace.append({"node": "synthesize", "step": state["step"], "detail": detail})
             return {
                 "answer": msg,
                 "key_findings": [],
@@ -837,8 +960,23 @@ def build_medgraph_agent(
                 "synthesis_runs": runs,
                 "trace": trace,
                 "model": model_name,
+                "claim_checks": [],
+                "claim_support_rate": None,
+                "claim_verification": {
+                "status": "skipped_no_sources",
+                "claims": [],
+                "total_claims": 0,
+                "entailed_count": 0,
+                "contradicted_count": 0,
+                "unsupported_count": 0,
+                "insufficient_scope_count": 0,
+                "claim_support_rate": None,
+                "flagged_claims": [],
+                "error": None,
+             },
             }
 
+        prov = summarize_provenance(edges_for_ctx)
         extra_rules = ""
         if state["memory_context"]:
             extra_rules += (
@@ -846,25 +984,62 @@ def build_medgraph_agent(
                 "Connect the retrieved PubMed literature to the user's saved context/reports where relevant, "
                 "without attaching [PMID: ...] tags to personal report values."
             )
-        if has_live and not state["local_relevant"]:
+        if not state.get("local_graph_available", True):
+            extra_rules += (
+                "\n\nCONTEXT SOURCE: Local Neo4j graph was temporarily unreachable; all papers "
+                "below came from live PubMed fallback with on-the-fly LLM relation extraction."
+            )
+        elif has_live and not state["local_relevant"]:
             extra_rules += (
                 "\n\nCONTEXT SOURCE: These abstracts were fetched live from PubMed for this "
                 "session because the local Type 2 Diabetes/obesity graph had no relevant papers."
             )
         elif has_live:
             extra_rules += (
-                "\n\nCONTEXT SOURCE: Combines local knowledge-graph evidence with live PubMed "
-                "abstracts fetched to fill coverage gaps."
+                "\n\nCONTEXT SOURCE: Combines curated Neo4j graph evidence with live PubMed "
+                "abstracts and auto-extracted relations fetched to fill coverage gaps."
+            )
+
+        extra_rules += (
+            f"\nPROVENANCE COUNTS: curated_edges={prov['curated_edge_count']}, "
+            f"auto_extracted_live_edges={prov['live_edge_count']}."
+        )
+        if prov["conflict_pairs"]:
+            conflict_lines = [
+                f"- {p['source_name']} -[{p['relation']}]-> {p['target_name']} "
+                f"(polarities={p['polarities']}, PMIDs={p['pmids']})"
+                for p in prov["conflict_pairs"][:8]
+            ]
+            extra_rules += (
+                "\nCONTRADICTORY EVIDENCE DETECTED (report both sides explicitly):\n"
+                + "\n".join(conflict_lines)
             )
         if state["missing_info"]:
             extra_rules += (
                 f"\nAcknowledge remaining gaps if the abstracts still do not cover: {state['missing_info']}"
             )
         if runs > 1:
-            extra_rules += (
-                f"\n\nCORRECTION REQUIRED: Previous draft cited unverified PMIDs {state['unverified_pmids']} "
-                f"or omitted inline citations. Rewrite strictly using ONLY PMIDs from: {allowed_pmids}."
-            )
+         correction_parts = []
+         if state["unverified_pmids"]:
+             correction_parts.append(
+                 f"Previous draft cited unverified PMIDs {state['unverified_pmids']} or omitted inline citations."
+             )
+         flagged = (state.get("claim_verification") or {}).get("flagged_claims") or []
+         if flagged:
+             flagged_lines = "\n".join(
+                 f"- [{c['verdict']}] {c['claim']} (reason: {c['reason']})"
+                 for c in flagged[:6]
+             )
+             correction_parts.append(
+                 "Claim-level verification flagged these claims as NOT entailed by their cited abstracts:\n"
+                 f"{flagged_lines}\n"
+                 "Remove, soften, or correct each flagged claim so every biomedical statement is strictly supported by its cited abstract."
+             )
+         extra_rules += (
+             "\n\nCORRECTION REQUIRED:\n"
+             + "\n".join(correction_parts)
+             + f"\nCite strictly using ONLY PMIDs from: {allowed_pmids}."
+         )
 
         parsed = _call_gemini_json(
             client=client,
@@ -881,7 +1056,8 @@ def build_medgraph_agent(
                 "step": state["step"],
                 "detail": (
                     f"Draft {runs}: {len(inline_pmids)} inline PMID tags "
-                    f"(strength={parsed.evidence_strength}, live_papers={len(state['live_papers'])})"
+                    f"(strength={parsed.evidence_strength}, live_papers={len(state['live_papers'])}, "
+                    f"conflicts={prov['conflict_edge_count']})"
                 ),
             }
         )
@@ -909,24 +1085,64 @@ def build_medgraph_agent(
             p for p in dict.fromkeys(state["unverified_pmids"]) if p not in allowed
         ]
         verified_citations = [paper_map[p] for p in verified_ids]
+
+        relevant_edges = [
+            e
+            for e in (state["evidence_edges"] + state["live_graph_edges"])
+            if str(e.get("pmid") or "").strip() in allowed
+        ]
+        verification = verify_answer_claims(
+            client=client,
+            model_name=model_name,
+            answer=state["answer"],
+            key_findings=state["key_findings"],
+            paper_map=paper_map,
+            source_papers=list(state["live_papers"]) + list(state["papers"]),
+            evidence_edges=relevant_edges,
+            memory_context=state["memory_context"],
+        )
+
+        prev_strength = state["evidence_strength"]
+        final_strength = adjust_evidence_strength(prev_strength, verification)
+
+        parts = [f"PMIDs: {len(verified_citations)} valid"]
+        if unverified_ids:
+            parts.append(f"{len(unverified_ids)} unverified {unverified_ids}")
+        if verification["status"] == "verified":
+            total = verification["total_claims"]
+            entailed = verification["entailed_count"]
+            pct = (
+                f"{round(verification['claim_support_rate'] * 100)}%"
+                if verification["claim_support_rate"] is not None
+                else "n/a"
+            )
+            parts.append(f"Claims: {entailed}/{total} entailed ({pct})")
+            if verification["contradicted_count"]:
+                parts.append(f"{verification['contradicted_count']} contradicted")
+            if verification["unsupported_count"]:
+                parts.append(f"{verification['unsupported_count']} unsupported")
+        elif verification["status"] == "fallback_pmid_only":
+            parts.append("Claim verifier unavailable (fell back to PMID check)")
+        if final_strength != prev_strength:
+            parts.append(f"strength {prev_strength} -> {final_strength}")
+
         trace = list(state["trace"])
         trace.append(
             {
                 "node": "verify",
                 "step": state["step"],
-                "detail": (
-                    f"Verified {len(verified_citations)} citations"
-                    if not unverified_ids
-                    else f"Flagged {len(unverified_ids)} unverified PMIDs: {unverified_ids}"
-                ),
+                "detail": " · ".join(parts),
             }
         )
         return {
             "citations": verified_citations,
             "unverified_pmids": unverified_ids,
+            "evidence_strength": final_strength,
+            "claim_checks": verification["claims"],
+            "claim_support_rate": verification["claim_support_rate"],
+            "claim_verification": verification,
             "trace": trace,
         }
-
     def save_memory_node(state: AgentState) -> dict:
         ensure_chat_exists(state["chat_id"], state["session_id"], state["original_query"])
         result_snapshot = compact_result_for_storage(format_agent_result(state))
@@ -955,6 +1171,10 @@ def build_medgraph_agent(
         return {}
 
     def route_after_retrieve(state: AgentState) -> str:
+        if not state.get("local_graph_available", True):
+            if state["allow_live_pubmed"] and not state["live_pubmed_attempted"]:
+                return "live_pubmed"
+            return "synthesize"
         if state["step"] >= state["max_steps"]:
             return "synthesize"
         if state["pending_queries"]:
@@ -988,15 +1208,21 @@ def build_medgraph_agent(
         if state["live_papers"]:
             return "extract_graph"
         return "synthesize"
-
     def route_after_verify(state: AgentState) -> str:
-        needs_fix = bool(state["unverified_pmids"]) or (
-            bool(state["paper_map"]) and len(state["citations"]) == 0
+        cv = state.get("claim_verification") or {}
+        has_bad_claims = (
+            int(cv.get("contradicted_count") or 0) > 0
+            or int(cv.get("unsupported_count") or 0) > 0
+        )
+        needs_fix = (
+            bool(state["unverified_pmids"])
+            or (bool(state["paper_map"]) and len(state["citations"]) == 0)
+            or (cv.get("status") == "verified" and has_bad_claims)
         )
         if needs_fix and state["synthesis_runs"] < state["max_synthesis_runs"]:
             return "synthesize"
         return "save_memory"
-
+   
     workflow = StateGraph(AgentState)
     workflow.add_node("plan", plan_node)
     workflow.add_node("retrieve", retrieve_node)
@@ -1016,6 +1242,7 @@ def build_medgraph_agent(
         {
             "retrieve": "retrieve",
             "grade_evidence": "grade_evidence",
+            "live_pubmed": "live_pubmed",
             "synthesize": "synthesize",
         },
     )
@@ -1067,6 +1294,7 @@ def make_initial_state(
     allow_live_pubmed: bool = True,
     session_id: str = "default",
     chat_id: str | None = None,
+    
 ) -> AgentState:
     resolved_chat_id = (chat_id or "").strip() or uuid.uuid4().hex[:12]
     return {
@@ -1094,6 +1322,8 @@ def make_initial_state(
         "evidence_edges": [],
         "multi_hop_paths": [],
         "subgraph": {"nodes": [], "edges": []},
+        "local_graph_available": True,
+        "local_graph_error": None,
         "local_relevant": True,
         "evidence_sufficient": False,
         "needs_live_pubmed": False,
@@ -1107,11 +1337,15 @@ def make_initial_state(
         "evidence_strength": "insufficient",
         "citations": [],
         "unverified_pmids": [],
+        "claim_checks": [],
+        "claim_support_rate": None,
+        "claim_verification": {},
         "paper_map": {},
         "synthesis_runs": 0,
         "max_synthesis_runs": 2,
         "trace": [],
         "model": "",
+        
     }
 
 
@@ -1123,12 +1357,16 @@ def format_agent_result(final_state: dict) -> dict:
 
     if not local_relevant:
         out_papers = live_papers
-        out_edges = live_edges
+        out_edges = annotate_edge_conflicts(
+            live_edges,
+            default_source="live_pubmed_llm",
+            default_model=final_state.get("model", ""),
+        )
         out_paths = []
         out_entities = live_nodes
         out_subgraph = (
-            _build_subgraph(live_nodes, live_edges)
-            if live_edges
+            _build_subgraph(live_nodes, out_edges)
+            if out_edges
             else {"nodes": [], "edges": []}
         )
     elif live_papers:
@@ -1137,15 +1375,20 @@ def format_agent_result(final_state: dict) -> dict:
             p for p in final_state["papers"] if str(p["pmid"]) not in live_ids
         ][:6]
         out_entities = _merge_entities(final_state["linked_entities"], live_nodes, limit=18)
-        out_edges = _merge_edges(final_state["evidence_edges"], live_edges, limit=35)
+        out_edges = _merge_edges(final_state["evidence_edges"], live_edges, limit=40)
         out_paths = final_state["multi_hop_paths"]
         out_subgraph = _build_subgraph(out_entities, out_edges)
     else:
         out_papers = final_state["papers"]
-        out_edges = final_state["evidence_edges"]
+        out_edges = annotate_edge_conflicts(
+            final_state["evidence_edges"],
+            default_source="curated_neo4j",
+        )
         out_paths = final_state["multi_hop_paths"]
         out_entities = final_state["linked_entities"]
-        out_subgraph = final_state["subgraph"]
+        out_subgraph = _build_subgraph(out_entities, out_edges)
+
+    prov = summarize_provenance(out_edges)
 
     return {
         "session_id": final_state["session_id"],
@@ -1157,11 +1400,17 @@ def format_agent_result(final_state: dict) -> dict:
             final_state["pubmed_query"] if final_state["live_pubmed_attempted"] else None
         ),
         "steps_taken": final_state["step"],
+        "local_graph_available": final_state.get("local_graph_available", True),
+        "local_graph_error": final_state.get("local_graph_error"),
         "local_relevant": local_relevant,
         "evidence_sufficient": final_state["evidence_sufficient"],
         "live_pubmed_used": bool(live_papers),
         "live_pubmed_count": len(live_papers),
         "live_graph_used": bool(live_edges),
+        "curated_edge_count": prov["curated_edge_count"],
+        "live_edge_count": prov["live_edge_count"],
+        "conflict_count": prov["conflict_edge_count"],
+        "conflict_pairs": prov["conflict_pairs"],
         "saved_facts_count": final_state["saved_facts_count"],
         "missing_info": final_state["missing_info"],
         "answer": final_state["answer"],
@@ -1170,6 +1419,9 @@ def format_agent_result(final_state: dict) -> dict:
         "evidence_strength": final_state["evidence_strength"],
         "citations": final_state["citations"],
         "unverified_pmids": final_state["unverified_pmids"],
+        "claim_support_rate": final_state.get("claim_support_rate"),
+        "claim_checks": final_state.get("claim_checks") or [],
+        "claim_verification": final_state.get("claim_verification") or {},
         "linked_entities": out_entities,
         "papers": out_papers,
         "evidence_edges": out_edges,
@@ -1177,6 +1429,7 @@ def format_agent_result(final_state: dict) -> dict:
         "subgraph": out_subgraph,
         "trace": final_state["trace"],
         "model": final_state["model"],
+        
     }
 
 
@@ -1234,4 +1487,4 @@ def stream_medgraph_agent(
             if len(new_trace) > prev_len:
                 for entry in new_trace[prev_len:]:
                     yield {"event": "step", "data": entry}
-    yield {"event": "done", "data": format_agent_result(state)} 
+    yield {"event": "done", "data": format_agent_result(state)}

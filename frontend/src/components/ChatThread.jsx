@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import AgentTrace from "./AgentTrace";
 import AnswerCard from "./AnswerCard";
+import ClaimVerificationPanel from "./ClaimVerificationPanel";
 
 const STARTER_QUERIES = [
   "Which drugs treat Type 2 Diabetes Mellitus or fractures related to obesity?",
@@ -132,13 +133,37 @@ export default function ChatThread({
               />
 
               <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                <span className="text-[11px] font-medium text-[var(--mg-text-muted)] mg-mono">
-                  Turn {idx + 1}
-                  {turn.result?.live_pubmed_used
-                    ? ` · ${turn.result.live_pubmed_count} live PubMed`
-                    : ""}
-                  {turn.result?.live_graph_used ? " · live graph" : ""}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold mg-mono">
+                  <span className="text-[var(--mg-text-muted)] font-medium">
+                    Turn {idx + 1}
+                  </span>
+                  {turn.result?.local_graph_available === false && (
+                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-800">
+                      Neo4j offline · Live fallback
+                    </span>
+                  )}
+                  {turn.result?.live_pubmed_used && (
+                    <span className="rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-teal-800">
+                      {turn.result.live_pubmed_count} live PubMed
+                    </span>
+                  )}
+                  {(turn.result?.curated_edge_count || 0) > 0 && (
+                    <span className="rounded-full border border-slate-300 bg-slate-50 px-2 py-0.5 text-slate-700">
+                      {turn.result.curated_edge_count} curated
+                    </span>
+                  )}
+                  {(turn.result?.live_edge_count || 0) > 0 && (
+                    <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-sky-800">
+                      {turn.result.live_edge_count} auto-extracted
+                    </span>
+                  )}
+                  {(turn.result?.conflict_count || 0) > 0 && (
+                    <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-700">
+                      {turn.result.conflict_count} conflict
+                      {turn.result.conflict_count === 1 ? "" : "s"}
+                    </span>
+                  )}
+                </div>
 
                 <button
                   type="button"
@@ -152,6 +177,11 @@ export default function ChatThread({
                   Graph &amp; Sources ({graphEdges})
                 </button>
               </div>
+
+              <ClaimVerificationPanel
+                claimVerification={turn.result?.claim_verification}
+                onOpenPaper={onOpenPaper}
+              />
 
               {hasTrace && (
                 <details className="px-1">
