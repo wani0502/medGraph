@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import BrandLogo from "./BrandLogo";
 
 function formatRelative(iso) {
   if (!iso) return "";
@@ -100,9 +101,7 @@ export default function ChatSidebar({
         <div className="p-3.5 space-y-3 border-b border-[var(--mg-border)] shrink-0">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-8 w-8 rounded-xl bg-[var(--mg-primary)] text-white flex items-center justify-center font-extrabold text-xs tracking-tight shrink-0">
-                MG
-              </div>
+              <BrandLogo size="sm" />
               <div className="min-w-0">
                 <p className="text-sm font-extrabold leading-tight truncate text-[var(--mg-text)]">
                   MedGraph

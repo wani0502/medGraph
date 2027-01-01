@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import AgentTrace from "./AgentTrace";
 import AnswerCard from "./AnswerCard";
 import ClaimVerificationPanel from "./ClaimVerificationPanel";
+import BrandLogo from "./BrandLogo";
 
 const STARTER_QUERIES = [
   "Which drugs treat Type 2 Diabetes Mellitus or fractures related to obesity?",
@@ -58,9 +59,7 @@ export default function ChatThread({
     return (
       <div className="mg-chat-inner min-h-full flex flex-col justify-center py-8 space-y-6">
         <div className="text-center space-y-2">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--mg-primary)] text-white font-extrabold text-base shadow-sm">
-            MG
-          </div>
+          <BrandLogo size="lg" />
           <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--mg-text)]">
             What biomedical question can we research?
           </h2>

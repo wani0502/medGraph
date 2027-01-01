@@ -1,4 +1,6 @@
-const LOGO_SRC = "";
+import { useState } from "react";
+
+const LOGO_SRC = "/MedGraphLogo.png";
 
 const SIZE_CLASSES = {
   sm: "h-8 w-8 rounded-lg text-[11px]",
@@ -7,14 +9,16 @@ const SIZE_CLASSES = {
 };
 
 export default function BrandLogo({ size = "md", showText = false, textClassName = "" }) {
+  const [imgError, setImgError] = useState(false);
   const boxClass = SIZE_CLASSES[size] || SIZE_CLASSES.md;
 
   return (
     <span className="inline-flex items-center gap-2.5 shrink-0">
-      {LOGO_SRC ? (
+      {LOGO_SRC && !imgError ? (
         <img
           src={LOGO_SRC}
           alt="MedGraph logo"
+          onError={() => setImgError(true)}
           className={`${boxClass} object-contain`}
         />
       ) : (

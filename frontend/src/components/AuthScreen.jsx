@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { loginUser, registerUser } from "../authApi";
+import BrandLogo from "./BrandLogo";
 
 export default function AuthScreen({
   onAuthenticated,
@@ -59,9 +60,7 @@ export default function AuthScreen({
       )}
 
       <div className="text-center space-y-2">
-        <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-(--mg-primary) text-white font-extrabold text-base shadow-sm">
-          MG
-        </div>
+        <BrandLogo size="lg" />
         <h2 className="text-xl font-extrabold tracking-tight text-(--mg-text)">
           {isRegister ? "Create your MedGraph account" : "Sign in to MedGraph"}
         </h2>

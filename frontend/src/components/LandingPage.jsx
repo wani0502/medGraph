@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import AuthScreen from "./AuthScreen";
+import BrandLogo from "./BrandLogo";
 
 const FEATURES = [
   {
@@ -117,13 +118,8 @@ export default function LandingPage({ onAuthenticated }) {
     <div className="min-h-screen bg-slate-50 text-(--mg-text) flex flex-col">
       <header className="sticky top-0 z-30 border-b border-(--mg-border) bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <a href="#top" className="flex items-center gap-2.5">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-(--mg-primary) text-white text-xs font-extrabold shadow-sm">
-              MG
-            </span>
-            <span className="text-base font-extrabold tracking-tight text-(--mg-text)">
-              MedGraph
-            </span>
+          <a href="#top" className="flex items-center">
+            <BrandLogo size="md" showText />
           </a>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-(--mg-text-muted)">
