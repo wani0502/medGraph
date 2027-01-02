@@ -1,3 +1,5 @@
+import { Fragment } from "react";
+
 const STRENGTH_STYLES = {
   strong: "bg-emerald-50 text-emerald-700 border-emerald-200",
   moderate: "bg-sky-50 text-sky-700 border-sky-200",
@@ -5,35 +7,104 @@ const STRENGTH_STYLES = {
   insufficient: "bg-rose-50 text-rose-700 border-rose-200",
 };
 
-function renderWithCitations(text, citationMap, onOpenPaper) {
+const INLINE_TOKEN_RE = /(\[[^\]]*PMID:\s*\d+[^\]]*\]|\*\*[^*]+\*\*)/g;
+const CITATION_BRACKET_RE = /^\[[^\]]*PMID:\s*\d+[^\]]*\]$/;
+
+function renderInline(text, citationMap, onOpenPaper, keyPrefix = "in") {
   if (!text) return null;
-  const segments = text.split(/(\[[^\]]*PMID:\s*\d+[^\]]*\])/g);
+  const segments = text.split(INLINE_TOKEN_RE);
+
   return segments.map((segment, index) => {
-    if (/^\[[^\]]*PMID:\s*\d+[^\]]*\]$/.test(segment)) {
+    if (!segment) return null;
+    const key = `${keyPrefix}-${index}`;
+
+    if (CITATION_BRACKET_RE.test(segment)) {
       const pmids = [...segment.matchAll(/PMID:\s*(\d+)/g)].map((m) => m[1]);
       if (pmids.length > 0) {
         return (
-          <span key={index} className="citation-inline-group">
+          <span key={key} className="citation-inline-group">
             {pmids.map((pmid) => {
               const info = citationMap[pmid];
               return (
                 <button
-                  key={`${index}-${pmid}`}
+                  key={`${key}-${pmid}`}
                   type="button"
                   onClick={() => onOpenPaper?.(pmid)}
                   className="citation-chip cursor-pointer"
-                  title={info?.title || `Inspect PMID ${pmid}`}
-                >
-                  PMID {pmid}
-                </button>
-              );
-            })}
-          </span>
-        );
-      }
+                  title={info?.title || `Inspect PMID ${pmid}`} > PMID {pmid} </button> ); })} </span> ); } }  if (segment.startsWith("**") && segment.endsWith("**") && segment.length > 4) { return ( <strong key={key} className="font-semibold text-[var(--mg-text)]"> {renderInline(segment.slice(2, -2), citationMap, onOpenPaper, key)} </strong> ); }  return <span key={key}>{segment}</span>; }); }  function renderFormattedText(text, citationMap, onOpenPaper) { if (!text) return null; const lines = String(text).replace(/\r\n/g, "\n").split("\n"); const blocks = []; let paraLines = []; let listType = null; let listItems = [];  const flushParagraph = () => { if (paraLines.length === 0) return; const blockIdx = blocks.length; blocks.push( <p key={`p-${blockIdx}`} className="text-[0.95rem] leading-7 text-[var(--mg-text)]">
+        {paraLines.map((line, idx) => (
+          <Fragment key={`pl-${blockIdx}-${idx}`}>
+            {idx > 0 && <br />}
+            {renderInline(line, citationMap, onOpenPaper, `p-${blockIdx}-${idx}`)}
+          </Fragment>
+        ))}
+      </p>
+    );
+    paraLines = [];
+  };
+
+  const flushList = () => {
+    if (listItems.length === 0) return;
+    const blockIdx = blocks.length;
+    const Tag = listType === "ol" ? "ol" : "ul";
+    const listClass =
+      listType === "ol"
+        ? "list-decimal pl-5 space-y-1.5 text-[0.95rem] leading-7 text-[var(--mg-text)]"
+        : "list-disc pl-5 space-y-1.5 text-[0.95rem] leading-7 text-[var(--mg-text)]";
+
+    blocks.push(
+      <Tag key={`l-${blockIdx}`} className={listClass}> {listItems.map((item, idx) => ( <li key={`li-${blockIdx}-${idx}`}> {renderInline(item, citationMap, onOpenPaper, `li-${blockIdx}-${idx}`)} </li> ))} </Tag> ); listItems = []; listType = null; };  for (const rawLine of lines) { const trimmed = rawLine.trim();  if (!trimmed) { flushParagraph(); flushList(); continue; }  if (/^-{3,}$/.test(trimmed)) { flushParagraph(); flushList(); blocks.push(<hr key={`hr-${blocks.length}`} className="border-[var(--mg-border)]" />);
+      continue;
     }
-    return <span key={index}>{segment}</span>;
-  });
+
+    const headingMatch = trimmed.match(/^(#{1,4})\s+(.*)$/);
+    if (headingMatch) {
+      flushParagraph();
+      flushList();
+      const level = headingMatch[1].length;
+      const content = headingMatch[2];
+      const headingClass =
+        level <= 2
+          ? "text-[1rem] font-extrabold tracking-tight text-[var(--mg-text)] pt-2 first:pt-0"
+          : "text-sm font-bold text-[var(--mg-text)] pt-2 first:pt-0";
+      const blockIdx = blocks.length;
+      blocks.push(
+        <h4 key={`h-${blockIdx}`} className={headingClass}> {renderInline(content, citationMap, onOpenPaper, `h-${blockIdx}`)}
+        </h4>
+      );
+      continue;
+    }
+
+    const ulMatch = trimmed.match(/^[-*•]\s+(.*)$/);
+    if (ulMatch) {
+      flushParagraph();
+      if (listType !== "ul") {
+        flushList();
+        listType = "ul";
+      }
+      listItems.push(ulMatch[1]);
+      continue;
+    }
+
+    const olMatch = trimmed.match(/^\d+[.)]\s+(.*)$/);
+    if (olMatch) {
+      flushParagraph();
+      if (listType !== "ol") {
+        flushList();
+        listType = "ol";
+      }
+      listItems.push(olMatch[1]);
+      continue;
+    }
+
+    flushList();
+    paraLines.push(trimmed);
+  }
+
+  flushParagraph();
+  flushList();
+
+  return <div className="space-y-3">{blocks}</div>;
 }
 
 export default function AnswerCard({ data, loading, error, onOpenPaper }) {
@@ -85,22 +156,30 @@ export default function AnswerCard({ data, loading, error, onOpenPaper }) {
     (data.citations || []).map((c) => [String(c.pmid), c])
   );
   const strength = data.evidence_strength || "limited";
+  const isReportAnalysis = data.task_mode === "report_analysis";
 
   return (
     <section className="mg-card p-6 space-y-5 mg-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--mg-border)]">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base font-bold text-[var(--mg-text)]">Grounded Answer</h2>
+          <h2 className="text-base font-bold text-[var(--mg-text)]">
+            {isReportAnalysis ? "Report Analysis" : "Grounded Answer"}
+          </h2>
           <span
             className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${
               STRENGTH_STYLES[strength] || STRENGTH_STYLES.limited
             }`}
           >
-            {strength} evidence
+            {strength} {isReportAnalysis ? "lit. evidence" : "evidence"}
           </span>
           <span className="rounded-full border border-[var(--mg-border)] bg-[var(--mg-surface-muted)] px-2.5 py-0.5 text-xs font-semibold uppercase text-[var(--mg-text-muted)]">
             {data.mode}
           </span>
+          {isReportAnalysis && (
+            <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+              Report mode
+            </span>
+          )}
         </div>
         {data.model && (
           <span className="mg-mono text-xs text-[var(--mg-text-muted)]">{data.model}</span>
@@ -114,9 +193,7 @@ export default function AnswerCard({ data, loading, error, onOpenPaper }) {
         </div>
       )}
 
-      <div className="text-[0.95rem] leading-7 text-[var(--mg-text)]">
-        {renderWithCitations(data.answer, citationMap, onOpenPaper)}
-      </div>
+      <div>{renderFormattedText(data.answer, citationMap, onOpenPaper)}</div>
 
       {data.key_findings?.length > 0 && (
         <div className="space-y-2">
@@ -130,21 +207,8 @@ export default function AnswerCard({ data, loading, error, onOpenPaper }) {
                 className="flex gap-2.5 text-sm leading-6 text-[var(--mg-text)]"
               >
                 <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--mg-primary)]" />
-                <span>{renderWithCitations(finding, citationMap, onOpenPaper)}</span>
+                <span>{renderInline(finding, citationMap, onOpenPaper, `kf-${idx}`)}</span> </li> ))} </ul> </div> )}  {data.polarity_or_conflict_notes?.length > 0 && ( <div className="mg-callout-amber p-4 space-y-1.5"> <h3 className="text-xs font-bold uppercase tracking-wide"> Polarity &amp; Conflict Notes </h3> <ul className="space-y-1 text-sm leading-6"> {data.polarity_or_conflict_notes.map((note, idx) => ( <li key={idx}> {renderInline(note, citationMap, onOpenPaper, `pc-${idx}`)}
               </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {data.polarity_or_conflict_notes?.length > 0 && (
-        <div className="mg-callout-amber p-4 space-y-1.5">
-          <h3 className="text-xs font-bold uppercase tracking-wide">
-            Polarity &amp; Conflict Notes
-          </h3>
-          <ul className="space-y-1 text-sm leading-6">
-            {data.polarity_or_conflict_notes.map((note, idx) => (
-              <li key={idx}>{renderWithCitations(note, citationMap, onOpenPaper)}</li>
             ))}
           </ul>
         </div>

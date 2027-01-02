@@ -7,6 +7,8 @@ export default function ChatComposer({
   setMode,
   engine,
   setEngine,
+  taskMode,
+  setTaskMode,
   topK,
   setTopK,
   loading,
@@ -54,6 +56,11 @@ export default function ChatComposer({
     event.target.value = "";
   }
 
+  const placeholderText =
+    taskMode === "report_analysis"
+      ? "Ask about your uploaded lab report, abnormal values, diet, or follow-up steps..."
+      : "Ask MedGraph about any disease, drug, symptom, or attached report...";
+
   return (
     <div className="mg-composer-dock">
       {uploadBanner && (
@@ -96,7 +103,7 @@ export default function ChatComposer({
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
           disabled={loading}
-          placeholder="Ask MedGraph about any disease, drug, symptom, or attached report..."
+          placeholder={placeholderText}
           className="mg-composer-input"
         />
 
@@ -124,6 +131,31 @@ export default function ChatComposer({
                 onChange={handleFilePick}
               />
             </label>
+
+            <div className="inline-flex items-center rounded-full border border-[var(--mg-border)] bg-[var(--mg-surface-muted)] p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setTaskMode?.("research")}
+                className={`px-2.5 py-0.5 rounded-full cursor-pointer transition-colors ${
+                  taskMode === "research"
+                    ? "bg-white text-[var(--mg-primary)] shadow-xs"
+                    : "text-[var(--mg-text-muted)]"
+                }`}
+              >
+                Research
+              </button>
+              <button
+                type="button"
+                onClick={() => setTaskMode?.("report_analysis")}
+                className={`px-2.5 py-0.5 rounded-full cursor-pointer transition-colors ${
+                  taskMode === "report_analysis"
+                    ? "bg-white text-[var(--mg-primary)] shadow-xs"
+                    : "text-[var(--mg-text-muted)]"
+                }`}
+              >
+                Report Analysis
+              </button>
+            </div>
 
             <div className="inline-flex items-center rounded-full border border-[var(--mg-border)] bg-[var(--mg-surface-muted)] p-0.5 text-[11px] font-semibold">
               <button

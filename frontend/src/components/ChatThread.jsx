@@ -109,6 +109,9 @@ export default function ChatThread({
         const isSelected = turn.id === selectedTurnId;
         const graphEdges = turn.result?.subgraph?.edges?.length || 0;
         const hasTrace = Boolean(turn.result?.trace?.length);
+        const isReportTurn =
+          turn.taskMode === "report_analysis" ||
+          turn.result?.task_mode === "report_analysis";
 
         return (
           <div key={turn.id} className="space-y-2.5 mg-fade-in">
@@ -117,6 +120,7 @@ export default function ChatThread({
                 <p className="text-sm leading-6 whitespace-pre-wrap">{turn.query}</p>
                 <div className="flex flex-wrap items-center justify-end gap-2 text-[10px] opacity-80 mg-mono">
                   <span>{turn.engine === "agent" ? "Agent" : "GraphRAG"}</span>
+                  {isReportTurn && <span>Report Analysis</span>}
                   <span>{turn.mode}</span>
                   {turn.createdAt && <span>{formatTime(turn.createdAt)}</span>}
                 </div>
@@ -204,6 +208,9 @@ export default function ChatThread({
               <p className="text-sm leading-6 whitespace-pre-wrap">{pendingTurn.query}</p>
               <div className="flex items-center justify-end gap-2 text-[10px] opacity-80 mg-mono">
                 <span>{pendingTurn.engine === "agent" ? "Agent" : "GraphRAG"}</span>
+                {pendingTurn.taskMode === "report_analysis" && (
+                  <span>Report Analysis</span>
+                )}
                 <span>{pendingTurn.mode}</span>
               </div>
             </div>

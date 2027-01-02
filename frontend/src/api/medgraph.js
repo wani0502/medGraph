@@ -91,6 +91,7 @@ export function deleteChat(chatId) {
 export function askMedGraph({
   query,
   mode = "hybrid",
+  task_mode = "research",
   top_k_papers = 6,
   top_k_entities = 6,
   edge_limit = 25,
@@ -104,6 +105,7 @@ export function askMedGraph({
     body: JSON.stringify({
       query,
       mode,
+      task_mode,
       top_k_papers,
       top_k_entities,
       edge_limit,
@@ -118,6 +120,7 @@ export function askMedGraph({
 export function askAgent({
   query,
   mode = "hybrid",
+  task_mode = "research",
   top_k_papers = 6,
   max_steps = 4,
   allow_live_pubmed = true,
@@ -128,6 +131,7 @@ export function askAgent({
     body: JSON.stringify({
       query,
       mode,
+      task_mode,
       top_k_papers,
       max_steps,
       allow_live_pubmed,
@@ -139,6 +143,7 @@ export function askAgent({
 export async function streamAgent({
   query,
   mode = "hybrid",
+  task_mode = "research",
   top_k_papers = 6,
   max_steps = 4,
   allow_live_pubmed = true,
@@ -154,6 +159,7 @@ export async function streamAgent({
     body: JSON.stringify({
       query,
       mode,
+      task_mode,
       top_k_papers,
       max_steps,
       allow_live_pubmed,

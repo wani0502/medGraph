@@ -75,9 +75,12 @@ function hydrateTurns(messages = []) {
     if (next && next.role === "assistant") {
       const meta = next.meta || {};
       const userMeta = msg.meta || {};
+      const resolvedTaskMode =
+        meta.result?.task_mode || meta.task_mode || userMeta.task_mode || "research";
       const fallbackResult = {
         query: msg.content,
         mode: meta.mode || userMeta.mode || "hybrid",
+        task_mode: resolvedTaskMode,
         answer: next.content,
         key_findings: [],
         polarity_or_conflict_notes: [],
@@ -100,6 +103,7 @@ function hydrateTurns(messages = []) {
         query: msg.content,
         engine: meta.engine || userMeta.engine || "agent",
         mode: meta.result?.mode || meta.mode || userMeta.mode || "hybrid",
+        taskMode: resolvedTaskMode,
         createdAt: next.created_at || msg.created_at,
         result: meta.result || fallbackResult,
       });
@@ -130,6 +134,7 @@ function MedGraphApp() {
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState("hybrid");
   const [engine, setEngine] = useState("agent");
+  const [taskMode, setTaskMode] = useState("research");
   const [topK, setTopK] = useState(6);
   const [allowLivePubmed, setAllowLivePubmed] = useState(true);
 
@@ -202,6 +207,7 @@ function MedGraphApp() {
     setQuery("");
     setMode("hybrid");
     setEngine("agent");
+    setTaskMode("research");
     setTopK(6);
     setAllowLivePubmed(true);
     setTurns([]);
@@ -444,7 +450,7 @@ function MedGraphApp() {
     const epoch = userEpochRef.current;
     setAsking(true);
     setLiveSteps([]);
-    setPendingTurn({ query: clean, engine, mode, error: "" });
+    setPendingTurn({ query: clean, engine, mode, taskMode, error: "" });
     let currentChatId = activeChatId;
 
     try {
@@ -453,6 +459,7 @@ function MedGraphApp() {
         await streamAgent({
           query: clean,
           mode,
+          task_mode: taskMode,
           top_k_papers: topK,
           max_steps: 4,
           allow_live_pubmed: allowLivePubmed,
@@ -478,6 +485,7 @@ function MedGraphApp() {
         finalData = await askMedGraph({
           query: clean,
           mode,
+          task_mode: taskMode,
           top_k_papers: topK,
           session_id: userId,
           chat_id: currentChatId,
@@ -494,6 +502,7 @@ function MedGraphApp() {
           query: clean,
           engine,
           mode: finalData.mode || mode,
+          taskMode: finalData.task_mode || taskMode,
           createdAt: new Date().toISOString(),
           result: finalData,
         };
@@ -510,6 +519,7 @@ function MedGraphApp() {
           query: clean,
           engine,
           mode,
+          taskMode,
           error: err.message || "Unexpected error while querying MedGraph.",
         });
       }
@@ -751,6 +761,8 @@ function MedGraphApp() {
               setMode={setMode}
               engine={engine}
               setEngine={setEngine}
+              taskMode={taskMode}
+              setTaskMode={setTaskMode}
               topK={topK}
               setTopK={setTopK}
               loading={asking}
